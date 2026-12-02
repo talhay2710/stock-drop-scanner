@@ -1,5 +1,6 @@
 """אורכסטרציית סריקה - מחבר בין כל המודולים לסבב סריקה אחד."""
 import logging
+import os
 import traceback
 import statistics
 import datetime as dt
@@ -112,6 +113,7 @@ def run_scan(cfg: dict) -> list[dict]:
         logger.exception("עדכון חיבורי טלגרם של בודקים נכשל")
 
     conn = store_mod.get_conn(db_path(cfg))
+    _cleanup_stale_shadow_signals(conn)
     try:
         _check_scan_heartbeat(cfg, conn)
     except Exception:
@@ -172,6 +174,25 @@ def run_scan(cfg: dict) -> list[dict]:
     finally:
         conn.close()
     return all_results
+
+
+def _cleanup_stale_shadow_signals(conn) -> None:
+    """חד-פעמי (2.12.2026): מסיר מיומן אותות הצל רשומות שנרשמו עם הנתון של אתמול כאילו היה של היום. רץ רק בענן (הסורק הוא
+    הכותב היחיד של המסד); הרשומות המלאות שנמחקו נשמרות בקובץ ב-data/. לא זורק."""
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        return
+    try:
+        import json
+        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "signal_log_stale_removed_2026-12-02.json")
+        if not os.path.exists(path):
+            return
+        with open(path, encoding="utf-8") as f:
+            rows = json.load(f)["rows"]
+        n = store_mod.remove_rows_once(conn, "signal_log_stale_2026-12-02", "signal_log", rows)
+        if n:
+            logger.info("הוסרו %d רשומות ישנות-שגויות מיומן אותות הצל", n)
+    except Exception:
+        logger.exception("ניקוי יומן אותות הצל נכשל (לא משפיע על הסריקה)")
 
 
 def _gain_level(gain_pct: float, start_pct: float, step_pct: float) -> int | None:

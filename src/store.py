@@ -307,6 +307,25 @@ def update_holding_stop_price(conn: sqlite3.Connection, alert_id: int, holding_s
     conn.commit()
 
 
+def remove_rows_once(conn: sqlite3.Connection, key: str, table: str, rows: list[dict]) -> int:
+    """מחיקה חד-פעמית של רשומות לפי id, רק אם הן עדיין זהות (טיקר/תאריך/מחיר) למה שזוהה - רשומה שהשתנתה לא נמחקת.
+    נרשם ב-maintenance כדי לא לרוץ שוב. מחזיר כמה נמחקו (0 אם כבר בוצע)."""
+    conn.execute("CREATE TABLE IF NOT EXISTS maintenance (key TEXT PRIMARY KEY, done_at TEXT, detail TEXT)")
+    if conn.execute("SELECT 1 FROM maintenance WHERE key = ?", (key,)).fetchone():
+        return 0
+    deleted = 0
+    for r in rows:
+        cur = conn.execute(
+            f"DELETE FROM {table} WHERE id = ? AND ticker = ? AND scan_date = ? AND ABS(last_close - ?) < 1e-9",
+            (r["id"], r["ticker"], r["scan_date"], r["last_close"]),
+        )
+        deleted += cur.rowcount
+    conn.execute("INSERT INTO maintenance (key, done_at, detail) VALUES (?, ?, ?)",
+                 (key, dt.datetime.now().isoformat(timespec="seconds"), f"deleted {deleted} of {len(rows)} from {table}"))
+    conn.commit()
+    return deleted
+
+
 def save_closed_trade(conn: sqlite3.Connection, record: dict) -> int:
     """שומר עסקה שנסגרה בפועל (מכירה) - היסטוריה קבועה שלא נמחקת, בניגוד לשדות
     האחזקה הפעילה בטבלת alerts שמתאפסים ב-unmark_as_bought. נקרא תמיד *לפני*

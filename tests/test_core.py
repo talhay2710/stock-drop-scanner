@@ -442,5 +442,24 @@ class ShadowLogTodayOnly(unittest.TestCase):
         self.assertEqual(len(scanner._only_today_data(nocol, True)), 1)
 
 
+class RemoveRowsOnce(unittest.TestCase):
+    """מחיקה חד-פעמית של רשומות שגויות: רק רשומה שעדיין זהה למה שזוהה, ורק פעם אחת."""
+
+    def setUp(self):
+        import sqlite3
+        self.c = sqlite3.connect(":memory:")
+        self.c.execute("CREATE TABLE signal_log (id INTEGER PRIMARY KEY, ticker TEXT, scan_date TEXT, last_close REAL)")
+        self.c.executemany("INSERT INTO signal_log VALUES (?,?,?,?)", [(1, "A.TA", "2026-12-02", 10.0), (2, "B.TA", "2026-12-02", 20.0), (3, "C.TA", "2026-12-02", 30.0)])
+
+    def test_deletes_only_matching_rows_and_only_once(self):
+        rows = [{"id": 1, "ticker": "A.TA", "scan_date": "2026-12-02", "last_close": 10.0},
+                {"id": 2, "ticker": "B.TA", "scan_date": "2026-12-02", "last_close": 99.0}]   # מחיר שונה: לא נמחק
+        self.assertEqual(store.remove_rows_once(self.c, "k1", "signal_log", rows), 1)
+        self.assertEqual(sorted(r[0] for r in self.c.execute("SELECT id FROM signal_log")), [2, 3])
+        self.c.execute("INSERT INTO signal_log VALUES (1, 'A.TA', '2026-12-02', 10.0)")
+        self.assertEqual(store.remove_rows_once(self.c, "k1", "signal_log", rows), 0)             # כבר בוצע
+        self.assertEqual(self.c.execute("SELECT count(*) FROM signal_log").fetchone()[0], 3)
+
+
 if __name__ == "__main__":
     unittest.main()
