@@ -62,8 +62,8 @@ def _drop_phantom_rows(df: pd.DataFrame) -> pd.DataFrame:
 def _expected_last_close_date(as_of: dt.date, ticker: str | None = None) -> dt.date:
     """יום המסחר האחרון שכבר אמור להיות זמין נכון ל-as_of (לא כולל as_of עצמו).
     למניות ת"א (ticker שמסתיים ב-.TA) מדלג גם על חגי הבורסה (data/tase_closed_days.csv);
-    בלי זה כל מניה נראתה "עם פער"/"ישנה" בבוקר שאחרי חג (4.10.2026). ארה"ב: סופי
-    שבוע בלבד - אין לוח חגים אמריקאי כאן."""
+    בלי זה כל מניה נראתה "עם פער"/"ישנה" בבוקר שאחרי חג (4.10.2026). ארה"ב: גם חגי
+    NYSE (data/us_closed_days.csv)."""
     country = "IL" if (ticker and _is_israeli_ticker(ticker)) else "US"
     d = as_of - dt.timedelta(days=1)
     while d.weekday() in _CLOSED_WEEKDAYS or not is_trading_day(country, d):

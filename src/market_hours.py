@@ -14,6 +14,25 @@ from .constituents import INDEX_COUNTRY_CODE
 
 _TASE_CLOSED_CSV = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "tase_closed_days.csv")
 _tase_closed_cache: set[dt.date] | None = None
+_US_CLOSED_CSV = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "us_closed_days.csv")
+_us_closed_cache: set[dt.date] | None = None
+
+
+def _us_closed_days() -> set[dt.date]:
+    """ימי חול שהבורסות בארה"ב (NYSE/Nasdaq) סגורות בהם סגירה מלאה, מ-data/us_closed_days.csv (אומת מול נתוני SPY של 2026).
+    בלי זה כל מניה אמריקאית נראתה "ישנה" ביום שאחרי חג אמריקאי (למשל 27.11.2026 אחרי חג ההודיה) והסורק רץ גם בחג עצמו.
+    לעדכן אחת לשנה (ימי מסחר מקוצרים לא נכללים)."""
+    global _us_closed_cache
+    if _us_closed_cache is None:
+        days: set[dt.date] = set()
+        try:
+            with open(_US_CLOSED_CSV, encoding="utf-8", newline="") as f:
+                for row in csv.DictReader(f):
+                    days.add(dt.date.fromisoformat(row["date"]))
+        except (OSError, ValueError, KeyError):
+            pass  # בלי קובץ - ההתנהגות הישנה, לא קריסה
+        _us_closed_cache = days
+    return _us_closed_cache
 
 
 def _tase_closed_days() -> set[dt.date]:
@@ -37,10 +56,14 @@ def _tase_closed_days() -> set[dt.date]:
 
 
 def is_trading_day(country: str, day: dt.date) -> bool:
-    """יום מסחר לפי יום בשבוע + חגי הבורסה בת"א (ארה"ב: ימי שבוע בלבד - אין כאן לוח חגים אמריקאי)."""
+    """יום מסחר לפי יום בשבוע + חגי הבורסה (ת"א: data/tase_closed_days.csv, ארה"ב: data/us_closed_days.csv)."""
     if day.isoweekday() not in MARKET_HOURS[country]["weekdays"]:
         return False
-    return not (country == "IL" and day in _tase_closed_days())
+    if country == "IL":
+        return day not in _tase_closed_days()
+    if country == "US":
+        return day not in _us_closed_days()
+    return True
 
 MARKET_HOURS = {
     "US": {

@@ -401,11 +401,11 @@ class OwnCloseGapPatch(unittest.TestCase):
         import pandas as pd
         return pd.DataFrame([{
             "ticker": "LUMI.TA", "last_close": 71.28, "prev_close": 74.76, "pct_change": -4.65,
-            "last_close_date": dt.date(2026, 10, 28), "prev_close_date": dt.date(2026, 10, 26), "prev_close_gap": True,
+            "last_close_date": dt.date(2026, 10, 29), "prev_close_date": dt.date(2026, 10, 26), "prev_close_gap": True,
         }])
 
     def test_gap_filled_from_own_close(self):
-        store.record_own_close(self.conn, "LUMI.TA", "2026-10-27", 74.50)
+        store.record_own_close(self.conn, "LUMI.TA", "2026-10-28", 74.50)
         out = self.scanner._patch_gap_from_own_closes(self.conn, self._df())
         r = out.iloc[0]
         self.assertFalse(bool(r["prev_close_gap"]))
@@ -459,6 +459,54 @@ class RemoveRowsOnce(unittest.TestCase):
         self.c.execute("INSERT INTO signal_log VALUES (1, 'A.TA', '2026-12-02', 10.0)")
         self.assertEqual(store.remove_rows_once(self.c, "k1", "signal_log", rows), 0)             # כבר בוצע
         self.assertEqual(self.c.execute("SELECT count(*) FROM signal_log").fetchone()[0], 3)
+
+
+class UsHolidays(unittest.TestCase):
+    """חגי הבורסות בארה"ב: לא יום מסחר, והיום שאחרי חג מצפה לסגירה של היום האחרון שבו באמת היה מסחר (27.11.2026: כל המניות נראו ישנות)."""
+
+    def test_us_closed_days_are_not_trading_days(self):
+        from src.market_hours import is_trading_day
+        self.assertFalse(is_trading_day("US", dt.date(2026, 11, 26)))   # חג ההודיה
+        self.assertFalse(is_trading_day("US", dt.date(2026, 12, 25)))
+        self.assertTrue(is_trading_day("US", dt.date(2026, 11, 27)))
+        self.assertTrue(is_trading_day("IL", dt.date(2026, 11, 26)))    # בת"א זה יום מסחר רגיל
+        self.assertFalse(is_trading_day("IL", dt.date(2026, 10, 27)))   # יום הבחירות
+
+    def test_expected_close_skips_us_holiday(self):
+        self.assertEqual(market_data._expected_last_close_date(dt.date(2026, 11, 27), "AAPL"), dt.date(2026, 11, 25))
+        self.assertEqual(market_data._expected_last_close_date(dt.date(2026, 11, 27), "POLI.TA"), dt.date(2026, 11, 26))
+        self.assertFalse(market_data.is_data_stale(dt.date(2026, 11, 25), "AAPL", as_of=dt.date(2026, 11, 27)))
+
+
+class StaleFirstScanNoAlert(unittest.TestCase):
+    """דקות אחרי הפתיחה יאהו עוד מחזיר את הסגירה של אתמול: ירידה של אתמול לא הופכת להתראה של היום (2.12.2026)."""
+
+    def test_yesterdays_drop_is_not_alerted_or_sent(self):
+        import pandas as pd
+        from src import analysis as analysis_mod, constituents, scanner
+        today = dt.date.today()
+        yesterday = today - dt.timedelta(days=1)
+        row = {"ticker": "OLD.TA", "pct_change": -6.0, "last_close": 10.0, "prev_close": 10.6, "last_close_date": yesterday,
+               "prev_close_date": yesterday - dt.timedelta(days=1), "prev_close_gap": False, "thin_print": False,
+               "history": pd.Series([10.6, 10.0]), "last_volume": 1000, "avg_volume_20d": 1000}
+        df = pd.DataFrame([row])
+        conn = store.get_conn(os.path.join(tempfile.mkdtemp(), "t.db"))
+        cfg = {"drop_threshold_pct": 3.0, "position_size": {"ILS": 10000}, "fees": {}, "multi_day_enabled": True,
+               "multi_day_threshold_pct": 5.0, "multi_day_window_days": 3}
+        with mock.patch.object(constituents, "get_constituents", return_value=["OLD.TA"]), \
+             mock.patch.object(constituents, "get_il_name_map", return_value={}), \
+             mock.patch.object(market_data, "fetch_universe_daily_changes", return_value=df), \
+             mock.patch.object(market_data, "is_data_stale", return_value=False), \
+             mock.patch.object(scanner, "_record_own_closes_all"), \
+             mock.patch.object(scanner, "_patch_gap_from_own_closes", side_effect=lambda c, d: d), \
+             mock.patch.object(analysis_mod, "classify_drop") as classify, \
+             mock.patch.object(scanner.notifier, "send_telegram") as send:
+            out = scanner._scan_one_index(cfg, "TA125", conn)
+        self.assertEqual(out, [])
+        classify.assert_not_called()
+        send.assert_not_called()
+        self.assertEqual(conn.execute("SELECT count(*) FROM alerts").fetchone()[0], 0)
+        self.assertEqual(conn.execute("SELECT count(*) FROM drop_candidates").fetchone()[0], 0)   # גם לא אזור אזהרה
 
 
 if __name__ == "__main__":

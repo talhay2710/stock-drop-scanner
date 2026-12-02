@@ -790,6 +790,18 @@ def _scan_one_index(
     _record_own_closes_all(conn, df, country_code)
     df = _patch_gap_from_own_closes(conn, df)
 
+    # בדקות הראשונות אחרי הפתיחה (ובימי חג שלא ידועים ללוח) יאהו עדיין מחזיר רק את הסגירה של אתמול: pct_change הוא של אתמול, לא של
+    # היום. התראה על זה = התראה כוזבת (33 כאלה מתוך 2,722, בעיקר ב-10:06). נשארות רק שורות עם נתון של היום - לבעלים ולבודקים כאחד.
+    # (סגירות היום הקודם כבר נרשמו למעלה, אז זה לא מאבד שום נתון.)
+    _n_all = len(df)
+    df = _only_today_data(df, is_israeli)
+    if len(df) < _n_all:
+        logger.info("%d מניות דולגו (%s) - הנתון האחרון שלהן הוא מאתמול (יאהו עוד לא עדכן את היום)", _n_all - len(df), index)
+    if df.empty:
+        if owner_active:
+            _record_quality(conn, index, _total_scanned, _n_stale, 0)
+        return []
+
     multi_day_window = cfg.get("multi_day_window_days", 3)
     multi_day_threshold = abs(cfg.get("multi_day_threshold_pct", 5.0))
     multi_day_enabled = cfg.get("multi_day_enabled", True)
