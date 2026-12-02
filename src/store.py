@@ -210,6 +210,7 @@ def get_conn(db_path: str) -> sqlite3.Connection:
         "reversal_expired INTEGER DEFAULT 0",
         "day_low_price REAL",
         "expected_max_drop_pct REAL",
+        "target_pct REAL",   # 2.12.2026: היעד האישי של ההתראה באחוזים (strategy.atr_target_pct); NULL = היעד הקבוע
     ):
         try:
             conn.execute(f"ALTER TABLE alerts ADD COLUMN {column_def}")
@@ -443,13 +444,19 @@ def sync_holding_state(conn: sqlite3.Connection) -> dict:
     return {"removed": removed, "added": added}
 
 
+def alerts_target_pct_sql(conn: sqlite3.Connection, prefix: str = "") -> str:
+    """ביטוי SELECT לעמודת alerts.target_pct (היעד האישי), או NULL כשהעמודה עוד לא קיימת (מסד שלא עבר מיגרציה)."""
+    has = any(r[1] == "target_pct" for r in conn.execute("PRAGMA main.table_info(alerts)"))
+    return f"{prefix}target_pct" if has else "NULL"
+
+
 def get_bought_holdings(conn: sqlite3.Connection) -> list[dict]:
     """כל האחזקות המסומנות כ'נקנו בפועל' - לשימוש בבדיקת עלייה מהכניסה שלך."""
     if is_split():
         cur = conn.execute(
             "SELECT a.id, a.ticker, a.company_name, a.index_name, p.entry_price AS actual_entry_price, p.qty AS actual_qty, "
             "hs.last_gain_alert_pct, p.bought_at, COALESCE(hs.stop_alert_active, 0) AS stop_alert_active, "
-            "p.stop_price AS holding_stop_price, a.target_base, COALESCE(hs.target_alert_active, 0) AS target_alert_active, "
+            "p.stop_price AS holding_stop_price, a.target_base, " + alerts_target_pct_sql(conn, "a.") + " AS target_pct, COALESCE(hs.target_alert_active, 0) AS target_alert_active, "
             "p.is_manual AS is_manual_trade, COALESCE(hs.hold_alert_sent, 0) AS hold_alert_sent "
             "FROM user.positions p JOIN alerts a ON a.id = p.alert_id "
             "LEFT JOIN main.holding_state hs ON hs.alert_id = p.alert_id ORDER BY a.id"
@@ -458,7 +465,7 @@ def get_bought_holdings(conn: sqlite3.Connection) -> list[dict]:
         return [dict(zip(columns, row)) for row in cur.fetchall()]
     cur = conn.execute(
         "SELECT id, ticker, company_name, index_name, actual_entry_price, actual_qty, "
-        "last_gain_alert_pct, bought_at, stop_alert_active, holding_stop_price, target_base, "
+        "last_gain_alert_pct, bought_at, stop_alert_active, holding_stop_price, target_base, " + alerts_target_pct_sql(conn) + " AS target_pct, "
         "target_alert_active, is_manual_trade, hold_alert_sent "
         "FROM alerts WHERE bought = 1"
     )
@@ -664,7 +671,8 @@ def save_alert(conn: sqlite3.Connection, record: dict) -> int:
                 intraday_recovery_pct=:intraday_recovery_pct, market_regime=:market_regime,
                 reversal_low_price=:reversal_low_price, reversal_alert_sent=:reversal_alert_sent,
                 residual_drop_pct=:residual_drop_pct, dist_from_ma50_pct=:dist_from_ma50_pct,
-                day_low_price=:day_low_price, expected_max_drop_pct=:expected_max_drop_pct
+                day_low_price=:day_low_price, expected_max_drop_pct=:expected_max_drop_pct,
+                target_pct=:target_pct
                WHERE id = :id""",
             {**record, "id": alert_id},
         )
@@ -678,13 +686,13 @@ def save_alert(conn: sqlite3.Connection, record: dict) -> int:
          entry_limit, target_base, stop_loss, net_result_json, sector,
          quality_tier, quality_score, quality_flags_json, rebound_tier, last_close_date,
          zscore, rsi, volume_ratio, vix_level, intraday_recovery_pct, market_regime,
-         reversal_low_price, reversal_alert_sent, residual_drop_pct, dist_from_ma50_pct, day_low_price, expected_max_drop_pct)
+         reversal_low_price, reversal_alert_sent, residual_drop_pct, dist_from_ma50_pct, day_low_price, expected_max_drop_pct, target_pct)
         VALUES (:scan_date, :scan_ts, :ticker, :company_name, :index_name, :pct_change, :last_close, :prev_close,
                 :reason_text, :reasons_json, :headlines_json, :overreaction_verdict, :overreaction_score,
                 :entry_limit, :target_base, :stop_loss, :net_result_json, :sector,
                 :quality_tier, :quality_score, :quality_flags_json, :rebound_tier, :last_close_date,
                 :zscore, :rsi, :volume_ratio, :vix_level, :intraday_recovery_pct, :market_regime,
-                :reversal_low_price, :reversal_alert_sent, :residual_drop_pct, :dist_from_ma50_pct, :day_low_price, :expected_max_drop_pct)""",
+                :reversal_low_price, :reversal_alert_sent, :residual_drop_pct, :dist_from_ma50_pct, :day_low_price, :expected_max_drop_pct, :target_pct)""",
         record,
     )
     conn.commit()
@@ -934,6 +942,7 @@ def build_record(scan_date: str, ticker: str, company_name: str | None, index_na
         "overreaction_score": analysis.overreaction_score,
         "entry_limit": trade_idea.entry_limit,
         "target_base": trade_idea.target_base,
+        "target_pct": trade_idea.target_pct,
         "stop_loss": trade_idea.stop_loss,
         "net_result_json": json.dumps(net_results, ensure_ascii=False, default=lambda o: o.__dict__),
         "sector": analysis.sector,

@@ -412,7 +412,7 @@ def _check_target_proximity(cfg: dict, conn, h: dict, display_name: str, entry: 
     לתצוגה, כדי ששניהם תמיד יראו את אותו יעד."""
     warn_pct = abs(cfg.get("holdings_target_warn_pct", TARGET_WARN_PCT))
     stop_price = h.get("holding_stop_price") or (entry * STOP_LOSS_FACTOR)
-    target_price = strategy_mod.live_target_price(entry, stop_price, h.get("target_base"))
+    target_price = strategy_mod.live_target_price(entry, stop_price, h.get("target_base"), h.get("target_pct"))
     distance_pct = strategy_mod.target_distance_pct(current, target_price)
     was_active = bool(h.get("target_alert_active"))
 
@@ -988,6 +988,7 @@ def _scan_one_index(
             overreaction_score=analysis.overreaction_score,
             atr=atr,
             avg_dollar_volume=avg_dollar_volume,
+            atr_pct=_atr_pct_for_target(row, scan_date),
         )
 
         if account_size:
@@ -1080,6 +1081,17 @@ def _scan_one_index(
     return results
 
 
+def _atr_pct_for_target(row, scan_date: str):
+    """ATR14 באחוזים של המניה לחישוב היעד האישי (strategy.atr_target_pct), רק מ-strategy.ATR_TARGET_FROM ואילך. None = יעד קבוע."""
+    if str(scan_date) < strategy_mod.ATR_TARGET_FROM:
+        return None
+    try:
+        return alert_features.compute(row).get("atr_pct")
+    except Exception as e:  # היעד האישי לעולם לא מפיל התראה - נופלים ליעד הקבוע
+        logger.debug("חישוב atr_pct ליעד נכשל: %s", e)
+        return None
+
+
 def _tester_scan_pass(cfg: dict, index: str, df: pd.DataFrame, plan, conn, *, scan_date: str, is_israeli: bool,
                       name_map: dict, vix_level, expected_max_drop_pct) -> int:
     """זיהוי והתראות לכל בודק לפי הסף/המדדים/הסיגנל שלו, על אותו df של הסריקה. מחזיר כמה הודעות נשלחו. שום כתיבה למסד שלך."""
@@ -1169,6 +1181,7 @@ def _tester_alert_content(cfg, index, row, conn, name_map, is_israeli, vix_level
     idea = strategy_mod.suggest_strategy(
         last_close=row["last_close"], last_low=row.get("last_low"), recent_20d_low=row.get("recent_20d_low"),
         overreaction_score=analysis.overreaction_score, atr=atr, avg_dollar_volume=avg_dollar_volume,
+        atr_pct=_atr_pct_for_target(row, scan_date),
     )
     peers = store_mod.count_todays_sector_alerts(conn, analysis.sector, scan_date, exclude_ticker=ticker)
     args = (ticker, company_name, index, row, analysis, idea, None, None, currency, None, window, peers)
@@ -1267,7 +1280,7 @@ def _format_message(ticker, company_name, index, row, analysis, trade_idea,
         f"{strategy_mod.SIGNAL_EMOJI[_sig]} <b>{strategy_mod.SIGNAL_LABEL[_sig]}</b> · ניקוד {max(_score, 0)}/{strategy_mod.MAX_SIGNAL_SCORE}",
         "",
         f"כניסה: {_level_text(trade_idea.entry_limit, currency)}",
-        f"יעד: {_level_text(row['last_close'] * (1 + strategy_mod.target_frac()), currency)}",
+        f"יעד: {_level_text(row['last_close'] * (1 + strategy_mod.alert_target_frac(getattr(trade_idea, 'target_pct', None))), currency)}",
         f"סטופ: {_level_text(trade_idea.stop_loss, currency)}",
         "",
         f"תגובת יתר: {analysis.overreaction_score}/100",

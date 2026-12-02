@@ -15,6 +15,7 @@ class TradeIdea:
     stop_loss_note: str
     liquidity_tier: str = "unknown"   # "high" / "medium" / "low" / "unknown"
     liquidity_note: str = ""
+    target_pct: float | None = None   # היעד של ההתראה הזו באחוזים מעל מחיר ההתראה (אישי למניה, ר' atr_target_pct)
 
 
 # הוגדל מ-1.5 ל-2.5 ב-23.8.2026, אחרי בדיקה על ~60-68 התראות היסטוריות
@@ -38,6 +39,18 @@ MIN_TARGET_REWARD_RISK_RATIO = 1.0  # פולבאק בלבד עכשיו (ר' live
 # המדגם קטן (56-76 עסקאות לאסטרטגיה) ו-5% שמרני יותר מ-6% שעלול להיות רעש.
 FIXED_TARGET_PCT = 0.05  # 18.10.2026: חזר ל-5% (בבדיקה על 133 התראות 🟢 יעד 5% נתן תוחלת +1.25% מול +0.86% ב-3%); היה 3% מ-7.10.2026
 
+# יעד אישי לכל מניה (2.12.2026, באישור המשתמש): ATR_TARGET_MULT x ATR14 של המניה (באחוזים), בגבולות MIN-MAX.
+# בדיקה מחוץ למדגם, 205 התראות 🟢 שנוצרו אחרי 18.10.2026, יעד לפי 3 ימים מרגע ההתראה, סטופ נוכחי, "נגע בשניהם" = הצלחה:
+#   5% קבוע: תוחלת +1.00 (מחצית ראשונה) / +1.93 (שנייה), הצלחה 66%;  0.75xATR: +1.44 / +2.35, הצלחה 62%.
+# השיפור >=0.3 נק' בשתי המחציות והצלחה לא קרסה. 1.5xATR קרס (-0.34 במחצית הראשונה) ולכן לא נבחר. גבולות 3%-12%
+# כמעט לא משפיעים (1% מההתראות מחוץ להם) והם רק רשת ביטחון נגד ATR חריג. חל רק על התראות מ-ATR_TARGET_FROM ואילך
+# (התראות ישנות וחזקות ידניות נשארות על היעד הקבוע) ורק ברמת הסיכון הרגילה (conservative); הקבוע FIXED_TARGET_PCT נשאר
+# היעד כשאין ATR. מסד ההתראות שומר את היעד בעמודה alerts.target_pct.
+ATR_TARGET_MULT = 0.75
+ATR_TARGET_MIN_PCT = 3.0
+ATR_TARGET_MAX_PCT = 12.0
+ATR_TARGET_FROM = "2026-12-03"  # scan_date ראשון עם יעד אישי
+
 REWARD_RISK_RATIO = 1.5  # פולבאק בלבד (ר' live_target_price) - כשאין שום target_base שמור (אחזקה ידנית לגמרי)
 # הרצפה (MIN_TARGET_REWARD_RISK_RATIO) אומתה ב-backtest על 64 התראות היסטוריות:
 # כשמלווים אותה בהארכה יחסית של חלון-ההמתנה (ר' backtest.py), שיעור ההצלחה
@@ -49,7 +62,29 @@ def target_from_stop(entry: float, stop_price: float, ratio: float = REWARD_RISK
     return entry + (entry - stop_price) * ratio
 
 
-def live_target_price(entry: float, stop_price: float, target_base: float | None) -> float:
+def atr_target_pct(atr_pct) -> float | None:
+    """יעד אישי באחוזים לפי ATR14 של המניה (באחוזים), או None כשאין נתון/הכלל כבוי (ברירת המחדל: היעד הקבוע)."""
+    try:
+        a = float(atr_pct)
+    except (TypeError, ValueError):
+        return None
+    if not a > 0 or a != a or a == float("inf"):
+        return None
+    if _active["risk"] != DEFAULT_RISK:  # המשתמש בחר רמת סיכון עם יעד קבוע משלה - היא גוברת
+        return None
+    return round(min(max(ATR_TARGET_MULT * a, ATR_TARGET_MIN_PCT), ATR_TARGET_MAX_PCT), 2)
+
+
+def alert_target_frac(stored_target_pct=None) -> float:
+    """היעד של התראה/אחזקה כשבר מעל המחיר: היעד האישי שנשמר עם ההתראה, ואם אין (התראות ישנות, אחזקה ידנית) - היעד הקבוע."""
+    try:
+        v = float(stored_target_pct)
+    except (TypeError, ValueError):
+        return target_frac()
+    return v / 100.0 if v > 0 and v == v else target_frac()
+
+
+def live_target_price(entry: float, stop_price: float, target_base: float | None, target_pct=None) -> float:
     """היעד החי המוצג/מתריע עבור אחזקה: target_base (כפי שחושב ונשמר בזמן
     ההתראה המקורית, קבוע ולא זז לעולם בגלל מרחק הסטופ - ר' ATR_STOP_MULTIPLIER);
     אם אין target_base בכלל (אחזקה ידנית לגמרי בלי התראה מקורית) - פולבאק
@@ -61,7 +96,7 @@ def live_target_price(entry: float, stop_price: float, target_base: float | None
     # בפועל, אופק עד HOLD_MAX_DAYS ימים) ולא מה-target_base שנשמר בהתראה - אחרת אחזקות שנפתחו
     # לפני שינוי האסטרטגיה נשארו עם יעד של 5% בתצוגה ובגרפים. target_base/stop_price נשארו בחתימה
     # לתאימות עם הקוראים.
-    return round(entry * (1 + target_frac()), 2)
+    return round(entry * (1 + alert_target_frac(target_pct)), 2)
 
 
 def stop_distance_pct(current: float, stop_price: float) -> float:
@@ -100,7 +135,8 @@ def _liquidity_adjustment(avg_dollar_volume: float | None) -> tuple[float, str, 
 
 def suggest_strategy(last_close: float, last_low: float | None,
                       recent_20d_low: float | None, overreaction_score: int,
-                      atr: float | None = None, avg_dollar_volume: float | None = None) -> TradeIdea:
+                      atr: float | None = None, avg_dollar_volume: float | None = None,
+                      atr_pct: float | None = None) -> TradeIdea:
     # שער כניסה: מעט מתחת למחיר הנוכחי, כדי לתת מרווח לקפיטולציה נוספת.
     # ככל שסבירות תגובת-היתר גבוהה יותר (ניקוד 0-100), המרווח שנדרש קטן יותר -
     # מדורג באופן רציף לפי הציון המשוקלל, כך שכל שינוי בציון (לא רק חציית סף)
@@ -118,7 +154,9 @@ def suggest_strategy(last_close: float, last_low: float | None,
     if liquidity_tier in ("medium", "low"):
         entry_note += f" (כולל מרווח נוסף בשל נזילות {('בינונית' if liquidity_tier == 'medium' else 'נמוכה')})"
 
-    target_base = round(last_close * (1 + target_frac()), 2)
+    _personal_pct = atr_target_pct(atr_pct)
+    _target_pct = _personal_pct if _personal_pct is not None else target_pct()
+    target_base = round(last_close * (1 + _target_pct / 100.0), 2)
 
     stop_ref = last_low if last_low is not None else last_close
     anchor = min(stop_ref, entry_limit)
@@ -155,6 +193,7 @@ def suggest_strategy(last_close: float, last_low: float | None,
         stop_loss_note=stop_loss_note,
         liquidity_tier=liquidity_tier,
         liquidity_note=liquidity_note,
+        target_pct=_target_pct,
     )
 
 

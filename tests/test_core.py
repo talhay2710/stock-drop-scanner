@@ -509,5 +509,48 @@ class StaleFirstScanNoAlert(unittest.TestCase):
         self.assertEqual(conn.execute("SELECT count(*) FROM drop_candidates").fetchone()[0], 0)   # גם לא אזור אזהרה
 
 
+class PersonalAtrTarget(unittest.TestCase):
+    """יעד אישי לכל מניה (2.12.2026): 0.75 x ATR14% בגבולות 3%-12%; בלי ATR / התראות ישנות / רמת סיכון ידנית - היעד הקבוע."""
+
+    def setUp(self):
+        import src.strategy as s
+        self.s = s
+        self.addCleanup(s.configure, None)
+        s.configure(None)
+
+    def test_scaled_and_clamped(self):
+        self.assertAlmostEqual(self.s.atr_target_pct(8.0), 6.0)
+        self.assertAlmostEqual(self.s.atr_target_pct(2.0), 3.0)     # רצפה
+        self.assertAlmostEqual(self.s.atr_target_pct(40.0), 12.0)   # תקרה
+
+    def test_unknown_atr_falls_back_to_flat(self):
+        for bad in (None, float("nan"), 0, -3, "x", float("inf")):
+            self.assertIsNone(self.s.atr_target_pct(bad))
+        idea = self.s.suggest_strategy(100.0, 97.0, 95.0, 60, atr=2.0, atr_pct=None)
+        self.assertAlmostEqual(idea.target_pct, 5.0)
+        self.assertAlmostEqual(idea.target_base, 105.0)
+
+    def test_suggest_strategy_stores_personal_target(self):
+        idea = self.s.suggest_strategy(100.0, 97.0, 95.0, 60, atr=2.0, atr_pct=8.0)
+        self.assertAlmostEqual(idea.target_pct, 6.0)
+        self.assertAlmostEqual(idea.target_base, 106.0)
+
+    def test_manual_risk_level_beats_atr(self):
+        self.s.configure({"strategy_selector": True, "risk_level": "aggressive"})
+        self.assertIsNone(self.s.atr_target_pct(8.0))
+        self.assertAlmostEqual(self.s.suggest_strategy(100.0, 97.0, 95.0, 60, atr=2.0, atr_pct=8.0).target_pct, 7.0)
+
+    def test_live_target_uses_stored_pct_or_flat(self):
+        self.assertAlmostEqual(self.s.live_target_price(100.0, 90.0, None, 6.0), 106.0)
+        self.assertAlmostEqual(self.s.live_target_price(100.0, 90.0, None, None), 105.0)
+        self.assertAlmostEqual(self.s.live_target_price(100.0, 90.0, None, float("nan")), 105.0)
+        self.assertAlmostEqual(self.s.alert_target_frac(0), 0.05)
+
+    def test_only_from_cutover_date(self):
+        from src import scanner
+        row = {"history": None}
+        self.assertIsNone(scanner._atr_pct_for_target(row, "2026-12-02"))   # לפני התאריך: בלי חישוב בכלל
+
+
 if __name__ == "__main__":
     unittest.main()

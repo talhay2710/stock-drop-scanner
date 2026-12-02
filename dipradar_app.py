@@ -1886,7 +1886,7 @@ def _compute_portfolio_summaries(holdings_df: pd.DataFrame):
                 continue
             _name = _r.get("company_name") or _r["ticker"]
             _stop_price = get_or_backfill_stop_price(_r, _entry)
-            _target_price = live_target_price(_entry, _stop_price, _r.get("target_base"))
+            _target_price = live_target_price(_entry, _stop_price, _r.get("target_base"), _r.get("target_pct"))
             # יחסית למחיר הסף עצמו (סטופ/יעד), לא הפרש-נקודות-אחוז יחסית
             # לכניסה - בדיוק כמו בכרטיס האחזקה הבודדת (distance_pct/
             # target_distance_pct, למטה) כדי ששני הכרטיסים יראו אותו מספר.
@@ -3236,7 +3236,7 @@ def _render_alerts_v3(todays_alerts: pd.DataFrame, is_fallback_day: bool, last_s
                     r.get("company_name") or r["ticker"], str(r["ticker"]).replace(".TA", ""), it["is_new"], change_html,
                     it["key"], _SIG_WORD[it["key"]], f"{max(it['score'], 0)}/{strategy_mod.MAX_SIGNAL_SCORE}",
                     _alert_price(r.get("entry_limit"), idx_name),
-                    _alert_price(r["last_close"] * (1 + strategy_mod.target_frac()), idx_name),
+                    _alert_price(r["last_close"] * (1 + strategy_mod.alert_target_frac(r.get("target_pct"))), idx_name),
                     _alert_price(r.get("stop_loss"), idx_name), it["hhmm"], is_open, {"SP500": "SPX", "NASDAQ100": "NDX"}.get(idx_name, idx_name or ""), cur_html, cur_px=cur_px_text,
                 ) + "</div>", unsafe_allow_html=True,
             )
@@ -3265,7 +3265,7 @@ def _render_alerts_v3(todays_alerts: pd.DataFrame, is_fallback_day: bool, last_s
                     _size = (_prof.get("qty", 0) or 0) * (_prof.get("buy_price", 0) or 0)
                     # רווח ברוטו בהגעה ליעד המוצג בטבלה (אותו כניסה ויעד), בפוזיציה של הגודל שחושב להתראה
                     _entry_px = r.get("entry_limit")
-                    _tgt_px = r["last_close"] * (1 + strategy_mod.target_frac())
+                    _tgt_px = r["last_close"] * (1 + strategy_mod.alert_target_frac(r.get("target_pct")))
                     _g = _size * (_tgt_px / _entry_px - 1) if (pd.notna(_entry_px) and _entry_px) else (_prof.get("gross_pnl", 0) or 0)
                     _net_text = (
                         f'<b class="up">{ui_v3.num(f"{_g:,.0f}")}&nbsp;{_sym}</b> בהגעה ליעד ובפוזיציה של {ui_v3.num(f"{_size:,.0f}")} {_sym}'
@@ -3278,7 +3278,7 @@ def _render_alerts_v3(todays_alerts: pd.DataFrame, is_fallback_day: bool, last_s
                         float(_exp) if (pd.notna(_exp) and _exp > abs(r["pct_change"])) else None, _flags, _news, _net_text,
                         bool(r.get("bought") == 1),
                         levels=(_alert_price(r.get("entry_limit"), idx_name),
-                                _alert_price(r["last_close"] * (1 + strategy_mod.target_frac()), idx_name),
+                                _alert_price(r["last_close"] * (1 + strategy_mod.alert_target_frac(r.get("target_pct"))), idx_name),
                                 _alert_price(r.get("stop_loss"), idx_name)),
                         quiet=it["key"] == "buy", split=True,
                     )
@@ -3496,7 +3496,8 @@ with _tab_slot_today.container():
                 todays_display_src = todays_alerts.copy()
                 # יעד לפי האסטרטגיה הנוכחית (+3% ממחיר ההתראה), גם להתראות שנשמרו עם יעד ישן -
                 # לפני ההמרה לטקסט (אגורות/שקלים) שמתחת
-                todays_display_src["target_base"] = (todays_display_src["last_close"] * (1 + strategy_mod.target_frac())).round(2)
+                todays_display_src["target_base"] = todays_display_src.apply(
+                    lambda _r: round(_r["last_close"] * (1 + strategy_mod.alert_target_frac(_r.get("target_pct"))), 2), axis=1)
                 for _price_col in ("entry_limit", "target_base", "stop_loss"):
                     todays_display_src[_price_col] = todays_display_src.apply(
                         lambda r, c=_price_col: _price_text(r[c], r.get("index_name"), whole=True), axis=1,
@@ -4150,6 +4151,7 @@ def _build_holding_rows(holdings: pd.DataFrame) -> list[dict]:
             "net_pnl": net_pnl, "net_pct": net_pct,
             "next_alert_pct": _next_gain_alert_pct(pnl_pct),
             "forecast_entry_limit": r.get("entry_limit"), "forecast_target": r.get("target_base"),
+            "forecast_target_pct": r.get("target_pct"),
             "forecast_stop": r.get("stop_loss"), "forecast_score": r.get("overreaction_score"),
             "forecast_verdict": r.get("overreaction_verdict"),
             "holding_stop_price": get_or_backfill_stop_price(r, entry) if entry else None,
@@ -4300,11 +4302,11 @@ def _render_holdings_v3(rows: list[dict], render_open_expander) -> None:
         if r["pnl_pct"] is None or not r["entry"]:
             continue
         stop = r.get("holding_stop_price")
-        _tp = live_target_price(r["entry"], stop, r.get("forecast_target")) if stop else None
+        _tp = live_target_price(r["entry"], stop, r.get("forecast_target"), r.get("forecast_target_pct")) if stop else None
         radar_rows.append({
             "name": r["name"], "pnl_pct": r["pnl_pct"], "daily_pct": r.get("daily_pct"),
             "stop_pct": ((stop / r["entry"] - 1) * 100) if stop else None,
-            "tgt_pct": ((_tp / r["entry"] - 1) * 100) if _tp else strategy_mod.target_pct(),
+            "tgt_pct": ((_tp / r["entry"] - 1) * 100) if _tp else strategy_mod.alert_target_frac(r.get("forecast_target_pct")) * 100,
         })
     col_rows = st.container()
     with col_rows:
@@ -4345,7 +4347,7 @@ def _render_holdings_v3(rows: list[dict], render_open_expander) -> None:
                 with st.container(key=f"v3_hrowhd_{rid}"):
                     _cur = r.get("current")
                     _stop_gap = stop_distance_pct(_cur, stop) if (stop and _cur is not None) else None
-                    _tgt_price = live_target_price(r["entry"], stop, r.get("forecast_target")) if stop else None
+                    _tgt_price = live_target_price(r["entry"], stop, r.get("forecast_target"), r.get("forecast_target_pct")) if stop else None
                     _tgt_gap = target_distance_pct(_cur, _tgt_price) if (_tgt_price and _cur is not None) else None
                     _tgt_pct = ((_tgt_price / r["entry"] - 1) * 100) if (_tgt_price and r.get("entry")) else None  # היעד עצמו: % מעל הכניסה
                     st.markdown(
@@ -4370,7 +4372,7 @@ def _render_holdings_v3(rows: list[dict], render_open_expander) -> None:
                         _bd = dt.datetime.fromisoformat(str(r.get("bought_at"))).strftime("%d.%m.%y") if r.get("bought_at") else ""
                     except Exception:
                         _bd = ""
-                    tgt_price = live_target_price(r["entry"], stop, r.get("forecast_target")) if stop else None
+                    tgt_price = live_target_price(r["entry"], stop, r.get("forecast_target"), r.get("forecast_target_pct")) if stop else None
                     _sec = _SECTOR_LABELS_HE.get(r.get("sector"), r.get("sector") or "") if r.get("sector") and r.get("sector") != "לא ידוע" else ""
                     # סגירת פוזיציה: אייקון מינוס בפינת הכרטיס (זוג לפלוס שבכותרת) - מוצב לפני הכרטיס ומוחזק בגובה אפס
                     # סגירת פוזיציה: אייקון מינוס בפינת הכרטיס (זוג לפלוס שבכותרת) - מוצב לפני הכרטיס ומוחזק בגובה אפס
@@ -4853,7 +4855,7 @@ def _home_notice_items(rows: list[dict], day_pct: float | None, fresh_alerts: pd
                 stop_x.append(("loss", r["name"], f"חצתה את הסטופ-לוס ב-{N(f'{abs(gap):.1f}%')}" if live else f"נסגרה מתחת לסטופ-לוס ב-{N(f'{abs(gap):.1f}%')}"))
             elif gap <= 2.0:
                 near_stop.append((gap, r["name"], live))
-        pnl, tgt = r.get("pnl_pct"), strategy_mod.target_pct()
+        pnl, tgt = r.get("pnl_pct"), strategy_mod.alert_target_frac(r.get("forecast_target_pct")) * 100
         if pnl is not None and tgt:
             if pnl >= tgt:
                 targets.append(("gain", r["name"], "עברה את היעד" if live else "נסגרה מעל היעד"))
@@ -5018,7 +5020,7 @@ def _render_home_v3() -> None:
                 "daily_amt": (r["current_value"] - r["current_value"] / (1 + r["daily_pct"] / 100))
                 if (r.get("current_value") is not None and r.get("daily_pct") is not None and r["daily_pct"] > -100) else None,
                 "stop_pct": ((stop / r["entry"] - 1) * 100) if stop else None,
-                "tgt_pct": ((_tp / r["entry"] - 1) * 100) if (stop and (_tp := live_target_price(r["entry"], stop, r.get("forecast_target")))) else strategy_mod.target_pct(),
+                "tgt_pct": ((_tp / r["entry"] - 1) * 100) if (stop and (_tp := live_target_price(r["entry"], stop, r.get("forecast_target"), r.get("forecast_target_pct")))) else strategy_mod.alert_target_frac(r.get("forecast_target_pct")) * 100,
             })
         chart_html = ""
         if rows:

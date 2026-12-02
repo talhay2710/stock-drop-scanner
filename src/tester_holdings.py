@@ -9,7 +9,7 @@ import os
 import sqlite3
 import tempfile
 
-from . import constituents, fees as fees_mod, market_data, strategy as strategy_mod, tester_telegram, user_sync
+from . import constituents, fees as fees_mod, market_data, store, strategy as strategy_mod, tester_telegram, user_sync
 from .market_hours import is_market_open, israel_today
 
 logger = logging.getLogger(__name__)
@@ -123,7 +123,7 @@ def check_one(cfg: dict, conn, uid: str, chat_id, types: set) -> int:
 
     marks = ",".join("?" * len(positions))
     info = {r[0]: r for r in conn.execute(
-        f"SELECT id, ticker, company_name, index_name, target_base FROM alerts WHERE id IN ({marks})",
+        f"SELECT id, ticker, company_name, index_name, target_base, {store.alerts_target_pct_sql(conn)} FROM alerts WHERE id IN ({marks})",
         [p["alert_id"] for p in positions]).fetchall()}
     prices = {}
     for t in {info[p["alert_id"]][1] for p in positions if p["alert_id"] in info}:
@@ -139,7 +139,7 @@ def check_one(cfg: dict, conn, uid: str, chat_id, types: set) -> int:
         row = info.get(p["alert_id"])
         if row is None:
             continue
-        _, ticker, company, index_name, target_base = row
+        _, ticker, company, index_name, target_base, target_pct = row
         current, entry, qty = prices.get(ticker), p["entry_price"], p["qty"]
         if index_name and not is_market_open(index_name):
             continue
@@ -200,7 +200,7 @@ def check_one(cfg: dict, conn, uid: str, chat_id, types: set) -> int:
 
         # יעד
         if "holdings_target" in types:
-            target_price = strategy_mod.live_target_price(entry, stop_price, target_base)
+            target_price = strategy_mod.live_target_price(entry, stop_price, target_base, target_pct)
             dist = strategy_mod.target_distance_pct(current, target_price)
             active = bool(st.get("target_alert_active"))
             if dist > target_warn:
