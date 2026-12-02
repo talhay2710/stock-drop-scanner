@@ -418,5 +418,29 @@ class OwnCloseGapPatch(unittest.TestCase):
         self.assertAlmostEqual(out.iloc[0]["pct_change"], -4.65)
 
 
+class ShadowLogTodayOnly(unittest.TestCase):
+    """יומן אותות הצל: בדקות הראשונות אחרי הפתיחה יאהו מחזיר עוד את הסגירה של אתמול - אסור לרשום אותה כאות של היום (2.12.2026)."""
+
+    def test_only_rows_with_todays_data_are_kept(self):
+        import pandas as pd
+        from src import scanner
+        today = dt.date(2026, 12, 2)
+        df = pd.DataFrame([
+            {"ticker": "OLD.TA", "pct_change": -4.8, "last_close_date": dt.date(2026, 12, 1)},
+            {"ticker": "NEW.TA", "pct_change": -3.5, "last_close_date": today},
+            {"ticker": "NAT.TA", "pct_change": -3.5, "last_close_date": None},
+        ])
+        out = scanner._only_today_data(df, True, today=today)
+        self.assertEqual(list(out["ticker"]), ["NEW.TA"])
+
+    def test_empty_and_missing_column_untouched(self):
+        import pandas as pd
+        from src import scanner
+        empty = pd.DataFrame(columns=["ticker", "pct_change"])
+        self.assertTrue(scanner._only_today_data(empty, True).empty)
+        nocol = pd.DataFrame([{"ticker": "X.TA", "pct_change": -4.0}])
+        self.assertEqual(len(scanner._only_today_data(nocol, True)), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

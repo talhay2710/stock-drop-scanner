@@ -539,6 +539,15 @@ def check_reversal_confirmations(cfg: dict, conn) -> None:
         logger.info("התראת היפוך נשלחה: %s (%.1f%% מהשפל)", p["ticker"], bounce_pct)
 
 
+def _only_today_data(df: pd.DataFrame, is_israeli: bool, today: dt.date | None = None) -> pd.DataFrame:
+    """שורות שהנתון האחרון שלהן הוא של היום (בשעון השוק שלהן). נקרא רק כשהשוק פתוח, אז נתון של אתמול = יאהו עוד לא התעדכן."""
+    if df.empty or "last_close_date" not in df.columns:
+        return df
+    if today is None:
+        today = dt.datetime.now(ZoneInfo(market_data.MARKET_HOURS["IL" if is_israeli else "US"]["tz"])).date()
+    return df[df["last_close_date"].apply(lambda d: d is not None and pd.notna(d) and d >= today)]
+
+
 def _log_shadow_signals(cfg: dict, conn, df: pd.DataFrame, index: str, is_israeli: bool,
                          name_map: dict, scan_date: str, index_change_pct: float | None,
                          vix_level: float | None, market_regime_tag: str) -> None:
@@ -556,6 +565,9 @@ def _log_shadow_signals(cfg: dict, conn, df: pd.DataFrame, index: str, is_israel
     _gapped = df["prev_close_gap"].fillna(False) if "prev_close_gap" in df.columns else False
     _thin_s = df["thin_print"].fillna(False).astype(bool) if "thin_print" in df.columns else False
     candidates = df[(df["pct_change"] <= -log_threshold) & (~_gapped) & (~_thin_s)]
+    # בדקות הראשונות אחרי הפתיחה יאהו עדיין מחזיר רק את הסגירה של אתמול: pct_change הוא של אתמול, לא של היום. לא רושמים אותו
+    # כאות של היום (2.12.2026: 4 ירידות של אתמול נרשמו ב-10:01 כאילו היו של היום, והרשומה היחידה-ליום חסמה את האמיתית).
+    candidates = _only_today_data(candidates, is_israeli)
 
     for _, row in candidates.iterrows():
         ticker = row["ticker"]
