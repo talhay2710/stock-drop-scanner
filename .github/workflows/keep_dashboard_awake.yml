@@ -6,6 +6,10 @@ on:
   schedule:
     - cron: "*/20 * * * *"
   workflow_dispatch: {}
+  # רץ גם כשהקובץ הזה עצמו משתנה - כך אפשר לאמת תיקון בו מיד, בלי לחכות לריצה המתוזמנת.
+  push:
+    paths:
+      - .github/workflows/keep_dashboard_awake.yml
 
 concurrency:
   group: keep-dashboard-awake
