@@ -71,3 +71,4 @@ ui_prefs: false
 strategy_selector: false
 strategy_card: balanced
 risk_level: conservative
+use_st_iframe: true

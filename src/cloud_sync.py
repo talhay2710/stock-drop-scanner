@@ -30,7 +30,6 @@ def _write_example_config_from_local() -> None:
     # ui_prefs (שמירת בחירת המסננים האחרונה בקובץ מקומי) - מקומי בלבד: בציבורי הקובץ משותף לכל הגולשים, אז בחירה של
     # גולש אחד הייתה נראית לכולם. ui_v3 (עיצוב חדש) כבר עולה גם לציבורי (18.10.2026) - הדגל עובר כמו שהוא.
     cfg["ui_prefs"] = False
-    cfg["use_st_iframe"] = False  # st.iframe במקום components.html: מדליקים בציבורי רק אחרי שאומת ויזואלית (ר' dipradar_app._html_frame)
     with open(CONFIG_EXAMPLE_PATH, "w", encoding="utf-8") as f:
         yaml.safe_dump(cfg, f, allow_unicode=True, sort_keys=False)
 
