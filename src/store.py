@@ -30,25 +30,6 @@ CREATE TABLE IF NOT EXISTS alerts (
     net_result_json TEXT,
     UNIQUE(scan_date, ticker)
 );
-CREATE TABLE IF NOT EXISTS price_alerts (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    ticker TEXT NOT NULL,
-    company_name TEXT,
-    index_name TEXT,
-    target_price REAL NOT NULL,
-    direction TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    triggered_at TEXT,
-    active INTEGER DEFAULT 1
-);
-CREATE TABLE IF NOT EXISTS watchlist (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    ticker TEXT NOT NULL,
-    company_name TEXT,
-    index_name TEXT,
-    entry_price REAL NOT NULL,
-    added_at TEXT NOT NULL
-);
 CREATE TABLE IF NOT EXISTS summary_log (
     kind TEXT NOT NULL,
     sent_date TEXT NOT NULL,
@@ -108,30 +89,6 @@ CREATE TABLE IF NOT EXISTS signal_log (
     outcome_json TEXT,
     UNIQUE(scan_date, ticker)
 );
-CREATE TABLE IF NOT EXISTS closed_trades (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    alert_id INTEGER,
-    ticker TEXT NOT NULL,
-    company_name TEXT,
-    index_name TEXT,
-    currency TEXT,
-    entry_price REAL,
-    qty REAL,
-    entry_at TEXT,
-    exit_price REAL,
-    exit_at TEXT,
-    forecast_entry_limit REAL,
-    forecast_target REAL,
-    forecast_stop REAL,
-    forecast_score INTEGER,
-    forecast_verdict TEXT,
-    holding_days INTEGER,
-    gross_pnl REAL,
-    net_pnl REAL,
-    net_pct REAL,
-    is_manual_trade INTEGER DEFAULT 0,
-    closed_at TEXT NOT NULL
-);
 CREATE TABLE IF NOT EXISTS own_daily_closes (
     ticker TEXT NOT NULL,
     close_date TEXT NOT NULL,
@@ -143,35 +100,14 @@ CREATE TABLE IF NOT EXISTS own_daily_closes (
 
 
 # ---------------------------------------------------------------------------
-# פריסת הנתונים (שלב 3 בתוכנית פיצול ה-DB, DB_SPLIT_PLAN.md סעיף 11):
-#   "legacy" (ברירת מחדל): הכול ב-alerts.db, כמו תמיד.
-#   "split": נתוני המשתמש ב-user.db (מחובר לאותו חיבור כ-`user`), מצב התראות האחזקה והפעלות התראות מחיר בטבלאות של הסורק.
-# מתג: db_layout ב-config.yaml, או configure_layout(cfg) / set_layout(...) בבדיקות.
+# פריסת הנתונים (מאז 19.11.2026; שלבים 6-7 של DB_SPLIT_PLAN.md בוצעו ב-3.12.2026 - אין יותר פריסה ישנה ואין מתג):
+#   alerts.db = נתוני הסורק בלבד (כותב יחיד: הסורק בענן), כולל מצב התראות האחזקה (holding_state) והפעלות התראות מחיר.
+#   user.db   = נתוני המשתמש (positions, alert_flags, closed_trades, watchlist, price_alerts; כותב יחיד: המחשב של המשתמש),
+#               מחובר לאותו חיבור כ-`user`.
 # ---------------------------------------------------------------------------
-_LAYOUT = "legacy"
-
-
-def set_layout(layout: str) -> None:
-    global _LAYOUT
-    _LAYOUT = layout if layout in ("legacy", "split") else "legacy"
-
-
-def layout() -> str:
-    return _LAYOUT
-
-
-def configure_layout(cfg: dict | None) -> None:
-    """מתג מההגדרות (db_layout); משתנה סביבה DB_LAYOUT גובר עליו (לבדיקות ולמעבר מבוקר)."""
-    set_layout(os.environ.get("DB_LAYOUT") or (cfg or {}).get("db_layout", "legacy"))
-
-
-def is_split() -> bool:
-    return _LAYOUT == "split"
-
-
 def user_table(name: str) -> str:
-    """שם הטבלה לשימוש ב-SQL: `closed_trades` בפריסה הישנה, `user.closed_trades` ב-split."""
-    return f"user.{name}" if (is_split() and name in _db_split().USER_TABLES) else name
+    """שם הטבלה לשימוש ב-SQL: טבלאות המשתמש (closed_trades, watchlist...) נמצאות ב-user.db, מחובר כ-`user`."""
+    return f"user.{name}" if name in _db_split().USER_TABLES else name
 
 
 def user_db_path(scan_db_path: str) -> str:
@@ -198,11 +134,8 @@ def get_conn(db_path: str) -> sqlite3.Connection:
     conn.executescript(SCHEMA)
     for column_def in (
         "company_name TEXT", "outcome TEXT", "sector TEXT", "telegram_message_id INTEGER",
-        "bought INTEGER DEFAULT 0", "actual_entry_price REAL", "actual_qty REAL", "bought_at TEXT",
-        "last_gain_alert_pct REAL", "stop_alert_active INTEGER DEFAULT 0", "holding_stop_price REAL",
-        "target_alert_active INTEGER DEFAULT 0", "hold_alert_sent INTEGER DEFAULT 0",
         "quality_tier TEXT", "quality_score INTEGER", "quality_flags_json TEXT", "rebound_tier TEXT",
-        "is_manual_trade INTEGER DEFAULT 0", "last_close_date TEXT",
+        "last_close_date TEXT",
         "zscore REAL", "rsi REAL", "volume_ratio REAL", "vix_level REAL", "intraday_recovery_pct REAL",
         "market_regime TEXT",
         "reversal_low_price REAL", "reversal_alert_sent INTEGER DEFAULT 0",
@@ -216,14 +149,9 @@ def get_conn(db_path: str) -> sqlite3.Connection:
             conn.execute(f"ALTER TABLE alerts ADD COLUMN {column_def}")
         except sqlite3.OperationalError:
             pass  # העמודה כבר קיימת (מסד נתונים ישן יותר)
-    try:
-        conn.execute("ALTER TABLE closed_trades ADD COLUMN is_manual_trade INTEGER DEFAULT 0")
-    except sqlite3.OperationalError:
-        pass  # העמודה כבר קיימת (מסד נתונים ישן יותר)
     conn.commit()
-    if is_split():
-        _attach_split(conn, db_path)
-        conn.commit()
+    _attach_split(conn, db_path)
+    conn.commit()
     return conn
 
 
@@ -274,38 +202,58 @@ def mark_as_bought(
     ההחזקה - בדיוק כמו סטופ אמיתי אצל ברוקר, לא מתעדכן עם תנודתיות עתידית.
     is_manual_trade - עסקה שבוצעה על דעת המשקיע ולא לפי התראת המערכת/האסטרטגיה -
     לא נמחקת, רק מסומנת כך שאפשר לסנן אותה מסטטיסטיקת ביצועי האסטרטגיה."""
-    if is_split():  # כותב יחיד: המשתמש -> user.db בלבד (אסור לגעת ב-alerts / holding_state: אלה של הסורק)
-        conn.execute(
-            "INSERT OR REPLACE INTO user.positions (alert_id, entry_price, qty, bought_at, stop_price, is_manual) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
-            (alert_id, actual_entry_price, actual_qty, bought_at or dt.datetime.now().isoformat(timespec="seconds"),
-             holding_stop_price, 1 if is_manual_trade else 0),
-        )
-        if is_manual_trade:
-            conn.execute("INSERT OR REPLACE INTO user.alert_flags (alert_id, is_manual) VALUES (?, 1)", (alert_id,))
-        conn.commit()
-        return
+    # כותב יחיד: המשתמש -> user.db בלבד (אסור לגעת ב-alerts / holding_state: אלה של הסורק)
     conn.execute(
-        "UPDATE alerts SET bought = 1, actual_entry_price = ?, actual_qty = ?, bought_at = ?, "
-        "holding_stop_price = ?, is_manual_trade = ? WHERE id = ?",
-        (
-            actual_entry_price, actual_qty,
-            bought_at or dt.datetime.now().isoformat(timespec="seconds"),
-            holding_stop_price, 1 if is_manual_trade else 0, alert_id,
-        ),
+        "INSERT OR REPLACE INTO user.positions (alert_id, entry_price, qty, bought_at, stop_price, is_manual) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        (alert_id, actual_entry_price, actual_qty, bought_at or dt.datetime.now().isoformat(timespec="seconds"),
+         holding_stop_price, 1 if is_manual_trade else 0),
     )
+    if is_manual_trade:
+        conn.execute("INSERT OR REPLACE INTO user.alert_flags (alert_id, is_manual) VALUES (?, 1)", (alert_id,))
     conn.commit()
 
 
 def update_holding_stop_price(conn: sqlite3.Connection, alert_id: int, holding_stop_price: float) -> None:
     """מילוי retroactive של קו סטופ (ATR) לאחזקה שנקנתה לפני שהמנגנון הזה נוסף -
     נקרא פעם אחת בלבד (רק אם עדיין NULL), ואז הוא קבוע בדיוק כמו אחזקה חדשה."""
-    if is_split():
-        conn.execute("UPDATE user.positions SET stop_price = ? WHERE alert_id = ?", (holding_stop_price, alert_id))
-        conn.commit()
-        return
-    conn.execute("UPDATE alerts SET holding_stop_price = ? WHERE id = ?", (holding_stop_price, alert_id))
+    conn.execute("UPDATE user.positions SET stop_price = ? WHERE alert_id = ?", (holding_stop_price, alert_id))
     conn.commit()
+
+
+LEGACY_ALERT_COLUMNS = (
+    "bought", "actual_entry_price", "actual_qty", "bought_at", "last_gain_alert_pct", "stop_alert_active",
+    "holding_stop_price", "target_alert_active", "hold_alert_sent", "is_manual_trade",
+)
+LEGACY_OWNER_TABLES = ("closed_trades", "price_alerts", "watchlist")
+
+
+def drop_legacy_owner_data_once(conn: sqlite3.Connection) -> dict:
+    """שלב 7 של DB_SPLIT_PLAN.md (3.12.2026), חד-פעמי, רק בסורק: מוחק מ-alerts.db את עמודות ואת טבלאות נתוני המשתמש שנשארו מהפריסה
+    הישנה (קפואות מאז 19.11.2026; הנתונים החיים ב-user.db). בטוח: לא מוחק אם user.db לא מחזיק לפחות את כל העסקאות הסגורות של
+    העותק הישן (הנתון היחיד שלא ניתן לשחזר). נרשם ב-maintenance, אז לא רץ שוב. מחזיר מה נמחק ({} אם כבר בוצע או נדחה)."""
+    key = "drop_legacy_owner_data_2026-12-03"
+    conn.execute("CREATE TABLE IF NOT EXISTS maintenance (key TEXT PRIMARY KEY, done_at TEXT, detail TEXT)")
+    if conn.execute("SELECT 1 FROM maintenance WHERE key = ?", (key,)).fetchone():
+        return {}
+    main_tables = {r[0] for r in conn.execute("SELECT name FROM main.sqlite_master WHERE type='table'")}
+    if "closed_trades" in main_tables:
+        legacy_n = conn.execute("SELECT COUNT(*) FROM main.closed_trades").fetchone()[0]
+        user_n = conn.execute("SELECT COUNT(*) FROM user.closed_trades").fetchone()[0]
+        if user_n < legacy_n:
+            return {"skipped": f"user.closed_trades ({user_n}) < legacy ({legacy_n})"}
+    cols = {r[1] for r in conn.execute("PRAGMA main.table_info(alerts)")}
+    dropped_cols = [c for c in LEGACY_ALERT_COLUMNS if c in cols]
+    dropped_tables = [t for t in LEGACY_OWNER_TABLES if t in main_tables]
+    for c in dropped_cols:
+        conn.execute(f"ALTER TABLE main.alerts DROP COLUMN {c}")
+    for t in dropped_tables:
+        conn.execute(f"DROP TABLE main.{t}")
+    conn.execute("INSERT INTO maintenance (key, done_at, detail) VALUES (?, ?, ?)",
+                 (key, dt.datetime.now().isoformat(timespec="seconds"),
+                  f"dropped columns {dropped_cols}; tables {dropped_tables}"))
+    conn.commit()
+    return {"columns": dropped_cols, "tables": dropped_tables}
 
 
 def remove_rows_once(conn: sqlite3.Connection, key: str, table: str, rows: list[dict]) -> int:
@@ -375,24 +323,13 @@ def get_closed_trades_on_date(conn: sqlite3.Connection, date_iso: str) -> list[d
 
 
 def unmark_as_bought(conn: sqlite3.Connection, alert_id: int) -> None:
-    if is_split():  # מחיקת ה-position; מצב ההתראות של האחזקה מתנקה ע"י הסורק (sync_holding_state), לא כאן
-        conn.execute("DELETE FROM user.positions WHERE alert_id = ?", (alert_id,))
-        conn.commit()
-        return
-    conn.execute(
-        "UPDATE alerts SET bought = 0, actual_entry_price = NULL, actual_qty = NULL, bought_at = NULL, "
-        "last_gain_alert_pct = NULL, stop_alert_active = 0, holding_stop_price = NULL WHERE id = ?",
-        (alert_id,),
-    )
+    # מחיקת ה-position; מצב ההתראות של האחזקה מתנקה ע"י הסורק (sync_holding_state), לא כאן
+    conn.execute("DELETE FROM user.positions WHERE alert_id = ?", (alert_id,))
     conn.commit()
 
 
 def update_stop_alert(conn: sqlite3.Connection, alert_id: int, active: bool) -> None:
-    if is_split():
-        _upsert_holding_state(conn, alert_id, stop_alert_active=1 if active else 0)
-        return
-    conn.execute("UPDATE alerts SET stop_alert_active = ? WHERE id = ?", (1 if active else 0, alert_id))
-    conn.commit()
+    _upsert_holding_state(conn, alert_id, stop_alert_active=1 if active else 0)
 
 
 def record_own_close(conn: sqlite3.Connection, ticker: str, close_date: str, close_price: float) -> None:
@@ -432,10 +369,8 @@ def _upsert_holding_state(conn: sqlite3.Connection, alert_id: int, **fields) -> 
 
 
 def sync_holding_state(conn: sqlite3.Connection) -> dict:
-    """פריסת split, נקרא ע"י הסורק בסוף כל סבב: מוחק שורות holding_state שאין להן position (אחזקה שנמכרה/בוטלה - כך המצב
-    הישן לא נשאר), ומוסיף שורה ריקה לכל position חדש. ב-legacy אין מה לסנכרן."""
-    if not is_split():
-        return {"removed": 0, "added": 0}
+    """נקרא ע"י הסורק בסוף כל סבב: מוחק שורות holding_state שאין להן position (אחזקה שנמכרה/בוטלה - כך המצב
+    הישן לא נשאר), ומוסיף שורה ריקה לכל position חדש."""
     removed = conn.execute(
         "DELETE FROM main.holding_state WHERE alert_id NOT IN (SELECT alert_id FROM user.positions)").rowcount
     added = conn.execute(
@@ -452,41 +387,24 @@ def alerts_target_pct_sql(conn: sqlite3.Connection, prefix: str = "") -> str:
 
 def get_bought_holdings(conn: sqlite3.Connection) -> list[dict]:
     """כל האחזקות המסומנות כ'נקנו בפועל' - לשימוש בבדיקת עלייה מהכניסה שלך."""
-    if is_split():
-        cur = conn.execute(
-            "SELECT a.id, a.ticker, a.company_name, a.index_name, p.entry_price AS actual_entry_price, p.qty AS actual_qty, "
-            "hs.last_gain_alert_pct, p.bought_at, COALESCE(hs.stop_alert_active, 0) AS stop_alert_active, "
-            "p.stop_price AS holding_stop_price, a.target_base, " + alerts_target_pct_sql(conn, "a.") + " AS target_pct, COALESCE(hs.target_alert_active, 0) AS target_alert_active, "
-            "p.is_manual AS is_manual_trade, COALESCE(hs.hold_alert_sent, 0) AS hold_alert_sent "
-            "FROM user.positions p JOIN alerts a ON a.id = p.alert_id "
-            "LEFT JOIN main.holding_state hs ON hs.alert_id = p.alert_id ORDER BY a.id"
-        )
-        columns = [c[0] for c in cur.description]
-        return [dict(zip(columns, row)) for row in cur.fetchall()]
     cur = conn.execute(
-        "SELECT id, ticker, company_name, index_name, actual_entry_price, actual_qty, "
-        "last_gain_alert_pct, bought_at, stop_alert_active, holding_stop_price, target_base, " + alerts_target_pct_sql(conn) + " AS target_pct, "
-        "target_alert_active, is_manual_trade, hold_alert_sent "
-        "FROM alerts WHERE bought = 1"
+        "SELECT a.id, a.ticker, a.company_name, a.index_name, p.entry_price AS actual_entry_price, p.qty AS actual_qty, "
+        "hs.last_gain_alert_pct, p.bought_at, COALESCE(hs.stop_alert_active, 0) AS stop_alert_active, "
+        "p.stop_price AS holding_stop_price, a.target_base, " + alerts_target_pct_sql(conn, "a.") + " AS target_pct, COALESCE(hs.target_alert_active, 0) AS target_alert_active, "
+        "p.is_manual AS is_manual_trade, COALESCE(hs.hold_alert_sent, 0) AS hold_alert_sent "
+        "FROM user.positions p JOIN alerts a ON a.id = p.alert_id "
+        "LEFT JOIN main.holding_state hs ON hs.alert_id = p.alert_id ORDER BY a.id"
     )
     columns = [c[0] for c in cur.description]
     return [dict(zip(columns, row)) for row in cur.fetchall()]
 
 
 def update_gain_alert(conn: sqlite3.Connection, alert_id: int, gain_pct: float) -> None:
-    if is_split():
-        _upsert_holding_state(conn, alert_id, last_gain_alert_pct=gain_pct)
-        return
-    conn.execute("UPDATE alerts SET last_gain_alert_pct = ? WHERE id = ?", (gain_pct, alert_id))
-    conn.commit()
+    _upsert_holding_state(conn, alert_id, last_gain_alert_pct=gain_pct)
 
 
 def update_target_alert(conn: sqlite3.Connection, alert_id: int, active: bool) -> None:
-    if is_split():
-        _upsert_holding_state(conn, alert_id, target_alert_active=1 if active else 0)
-        return
-    conn.execute("UPDATE alerts SET target_alert_active = ? WHERE id = ?", (1 if active else 0, alert_id))
-    conn.commit()
+    _upsert_holding_state(conn, alert_id, target_alert_active=1 if active else 0)
 
 
 def record_scan_quality(conn: sqlite3.Connection, scan_date: str, scan_ts: str, index_name: str,
@@ -509,11 +427,7 @@ def record_scan_diag(conn: sqlite3.Connection, ts: str, index_name: str | None, 
 
 
 def update_hold_alert(conn: sqlite3.Connection, alert_id: int, sent: bool = True) -> None:
-    if is_split():
-        _upsert_holding_state(conn, alert_id, hold_alert_sent=1 if sent else 0)
-        return
-    conn.execute("UPDATE alerts SET hold_alert_sent = ? WHERE id = ?", (1 if sent else 0, alert_id))
-    conn.commit()
+    _upsert_holding_state(conn, alert_id, hold_alert_sent=1 if sent else 0)
 
 
 def get_watch_candidate(conn: sqlite3.Connection, ticker: str, index_name: str, watch_date: str) -> bool:
@@ -738,13 +652,13 @@ _SPLIT_FROM = (
 
 
 def _alerts_select_sql(conn: sqlite3.Connection, columns, where: str, order: str) -> str:
-    if is_split():
-        names = ([r[1] for r in conn.execute("PRAGMA main.table_info(alerts)")] if columns in (None, "*") else list(columns))
-        cols = ", ".join(f"{_SPLIT_COL_EXPR.get(c, 'a.' + c)} AS {c}" for c in names)
-        sql = f"SELECT {cols} FROM {_SPLIT_FROM}"
+    if columns in (None, "*"):
+        names = [r[1] for r in conn.execute("PRAGMA main.table_info(alerts)")]
+        names += [c for c in _SPLIT_COL_EXPR if c not in names]  # עמודות המשתמש/האחזקה (bought...) נגזרות מ-user.db ומ-holding_state
     else:
-        cols = "*" if columns in (None, "*") else ", ".join(columns)
-        sql = f"SELECT {cols} FROM alerts"
+        names = list(columns)
+    cols = ", ".join(f"{_SPLIT_COL_EXPR.get(c, 'a.' + c)} AS {c}" for c in names)
+    sql = f"SELECT {cols} FROM {_SPLIT_FROM}"
     if where:
         sql += f" WHERE {where}"
     if order:
@@ -840,17 +754,9 @@ def add_price_alert(
     נבדקת ע"י הסורק בכל סבב (ראו scanner.check_price_alerts), לא רק בזמן קנייה/
     מכירה כמו יתר ההתראות - זו התראה על מחיר-יעד שאתה קובע בעצמך, לא קשורה
     לירידה חדה או לאחזקה קיימת."""
-    if is_split():
-        cur = conn.execute(
-            "INSERT INTO user.price_alerts (ticker, company_name, index_name, target_price, direction, created_at, cancelled) "
-            "VALUES (?, ?, ?, ?, ?, ?, 0)",
-            (ticker, company_name, index_name, target_price, direction, dt.datetime.now().isoformat(timespec="seconds")),
-        )
-        conn.commit()
-        return cur.lastrowid
     cur = conn.execute(
-        "INSERT INTO price_alerts (ticker, company_name, index_name, target_price, direction, created_at, active) "
-        "VALUES (?, ?, ?, ?, ?, ?, 1)",
+        "INSERT INTO user.price_alerts (ticker, company_name, index_name, target_price, direction, created_at, cancelled) "
+        "VALUES (?, ?, ?, ?, ?, ?, 0)",
         (ticker, company_name, index_name, target_price, direction, dt.datetime.now().isoformat(timespec="seconds")),
     )
     conn.commit()
@@ -858,17 +764,12 @@ def add_price_alert(
 
 
 def get_active_price_alerts(conn: sqlite3.Connection) -> list[dict]:
-    if is_split():  # פעילה = לא בוטלה ע"י המשתמש ועוד לא הופעלה ע"י הסורק
-        cur = conn.execute(
-            "SELECT id, ticker, company_name, index_name, target_price, direction, created_at "
-            "FROM user.price_alerts WHERE cancelled = 0 AND id NOT IN (SELECT price_alert_id FROM price_alert_triggers) "
-            "ORDER BY created_at DESC"
-        )
-    else:
-        cur = conn.execute(
-            "SELECT id, ticker, company_name, index_name, target_price, direction, created_at "
-            "FROM price_alerts WHERE active = 1 ORDER BY created_at DESC"
-        )
+    # פעילה = לא בוטלה ע"י המשתמש ועוד לא הופעלה ע"י הסורק
+    cur = conn.execute(
+        "SELECT id, ticker, company_name, index_name, target_price, direction, created_at "
+        "FROM user.price_alerts WHERE cancelled = 0 AND id NOT IN (SELECT price_alert_id FROM price_alert_triggers) "
+        "ORDER BY created_at DESC"
+    )
     columns = [c[0] for c in cur.description]
     return [dict(zip(columns, row)) for row in cur.fetchall()]
 
@@ -876,23 +777,13 @@ def get_active_price_alerts(conn: sqlite3.Connection) -> list[dict]:
 def deactivate_price_alert(conn: sqlite3.Connection, alert_id: int, triggered: bool = False) -> None:
     """מסמן התראת מחיר כלא-פעילה - triggered=True כשהיא נורתה בפועל (נשמר תאריך
     ההפעלה לתיעוד), triggered=False כשהמשתמש פשוט ביטל אותה ידנית."""
-    if is_split():
-        if triggered:  # הפעלה: כותב הסורק (טבלה בצד הסורק); ביטול: כותב המשתמש (user.db)
-            conn.execute(
-                "INSERT OR REPLACE INTO main.price_alert_triggers (price_alert_id, triggered_at) VALUES (?, ?)",
-                (alert_id, dt.datetime.now().isoformat(timespec="seconds")),
-            )
-        else:
-            conn.execute("UPDATE user.price_alerts SET cancelled = 1 WHERE id = ?", (alert_id,))
-        conn.commit()
-        return
-    if triggered:
+    if triggered:  # הפעלה: כותב הסורק (טבלה בצד הסורק); ביטול: כותב המשתמש (user.db)
         conn.execute(
-            "UPDATE price_alerts SET active = 0, triggered_at = ? WHERE id = ?",
-            (dt.datetime.now().isoformat(timespec="seconds"), alert_id),
+            "INSERT OR REPLACE INTO main.price_alert_triggers (price_alert_id, triggered_at) VALUES (?, ?)",
+            (alert_id, dt.datetime.now().isoformat(timespec="seconds")),
         )
     else:
-        conn.execute("UPDATE price_alerts SET active = 0 WHERE id = ?", (alert_id,))
+        conn.execute("UPDATE user.price_alerts SET cancelled = 1 WHERE id = ?", (alert_id,))
     conn.commit()
 
 

@@ -13,7 +13,7 @@ import pandas as pd
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from src import db_merge, store
+from src import store
 
 
 def _seed(path: str) -> None:
@@ -30,7 +30,6 @@ def _seed(path: str) -> None:
 
 class ReadAlertsLayer(unittest.TestCase):
     def setUp(self):
-        store.set_layout("legacy")  # פריסה גלובלית לתהליך - בדיקות אחרות משנות אותה
         self.tmp = tempfile.mkdtemp()
         self.path = os.path.join(self.tmp, "alerts.db")
         _seed(self.path)
@@ -39,21 +38,23 @@ class ReadAlertsLayer(unittest.TestCase):
     def tearDown(self):
         self.conn.close()
 
-    def test_user_cols_match_merge_definition(self):
-        self.assertEqual(list(store.ALERT_USER_COLS), db_merge.USER_OWNED_ALERT_COLS)
+    def test_user_cols_are_all_derived(self):
+        derived = set(store._SPLIT_COL_EXPR)
+        self.assertTrue(set(store.ALERT_USER_COLS) <= derived)
+        self.assertTrue(set(store.LEGACY_ALERT_COLUMNS) <= derived)
 
-    def test_star_matches_direct_sql(self):
+    def test_star_has_scan_columns_plus_derived_user_columns(self):
         direct = pd.read_sql_query("SELECT * FROM alerts ORDER BY scan_ts DESC", self.conn)
         layer = store.read_alerts_df(self.conn, order="scan_ts DESC")
-        pd.testing.assert_frame_equal(direct, layer)
+        pd.testing.assert_frame_equal(direct, layer[list(direct.columns)])  # עמודות הסורק זהות
+        self.assertTrue(set(store.LEGACY_ALERT_COLUMNS) <= set(layer.columns))  # והעמודות הנגזרות מ-user.db נוספות
 
-    def test_columns_where_params_match_direct_sql(self):
+    def test_columns_where_params(self):
         cols = ["ticker", "scan_ts", "entry_limit", "bought", "actual_entry_price", "bought_at"]
-        direct = pd.read_sql_query(
-            "SELECT ticker, scan_ts, entry_limit, bought, actual_entry_price, bought_at FROM alerts "
-            "WHERE entry_limit IS NOT NULL AND id != ?", self.conn, params=(1,))
-        layer = store.read_alerts_df(self.conn, columns=cols, where="entry_limit IS NOT NULL AND id != ?", params=(1,))
-        pd.testing.assert_frame_equal(direct, layer)
+        layer = store.read_alerts_df(self.conn, columns=cols, where="entry_limit IS NOT NULL AND id != ?", params=(1,), order="id")
+        self.assertEqual(list(layer["ticker"]), ["BBB.TA", "CCC.TA"])
+        self.assertEqual(list(layer["bought"]), [1, 0])
+        self.assertEqual(layer["actual_entry_price"].iloc[0], 9.9)
 
     def test_rows_variant_keeps_column_order(self):
         rows = store.read_alerts_rows(self.conn, ["id", "ticker", "bought", "is_manual_trade"], where="bought = 1")
@@ -62,8 +63,8 @@ class ReadAlertsLayer(unittest.TestCase):
 
 class NoDirectUserColumnSql(unittest.TestCase):
     """SQL שנכתב כמחרוזת ב-Python וקורא מ-alerts: אסור `SELECT *` או עמודות משתמש מחוץ לשכבת הגישה."""
-    ALLOWED = {"store.py", "db_merge.py", "db_split.py", "config.py", "test_store_access.py", "test_tester_isolation.py",
-               "test_smoke_tabs.py", "test_core.py", "resolve_alerts_db_conflict.py"}
+    ALLOWED = {"store.py", "db_split.py", "config.py", "test_store_access.py", "test_tester_isolation.py",
+               "test_smoke_tabs.py", "test_core.py"}
 
     def test_no_direct_sql(self):
         files = glob.glob(os.path.join(ROOT, "src", "*.py")) + glob.glob(os.path.join(ROOT, "*.py"))

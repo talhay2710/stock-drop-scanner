@@ -114,6 +114,7 @@ def run_scan(cfg: dict) -> list[dict]:
 
     conn = store_mod.get_conn(db_path(cfg))
     _cleanup_stale_shadow_signals(conn)
+    _drop_legacy_owner_data(conn)
     try:
         _check_scan_heartbeat(cfg, conn)
     except Exception:
@@ -174,6 +175,19 @@ def run_scan(cfg: dict) -> list[dict]:
     finally:
         conn.close()
     return all_results
+
+
+def _drop_legacy_owner_data(conn) -> None:
+    """חד-פעמי (3.12.2026, שלב 7 בפיצול ה-DB): מוחק מ-alerts.db את עמודות/טבלאות נתוני המשתמש הישנות (הנתונים החיים ב-user.db).
+    רץ רק בענן (הסורק הוא הכותב היחיד של alerts.db). לא זורק - כשל משאיר את המסד כמות שהוא והסריקה ממשיכה."""
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        return
+    try:
+        res = store_mod.drop_legacy_owner_data_once(conn)
+        if res:
+            logger.info("שלב 7 של פיצול ה-DB: %s", res)
+    except Exception:
+        logger.exception("הסרת נתוני המשתמש הישנים מ-alerts.db נכשלה (לא משפיע על הסריקה)")
 
 
 def _cleanup_stale_shadow_signals(conn) -> None:

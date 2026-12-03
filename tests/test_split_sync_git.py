@@ -14,7 +14,7 @@ from unittest import mock
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from src import cloud_sync, store
+from src import cloud_sync
 
 CI_SCRIPT = os.path.join(ROOT, "ci_commit_alerts_db.sh")
 _ENV = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t",
@@ -71,7 +71,7 @@ class SplitSyncTwoClones(unittest.TestCase):
         add_row(os.path.join(seed, "alerts.db"), "scan", "s0")
         add_row(os.path.join(seed, "user.db"), "wl", "u0")
         with open(os.path.join(seed, "config.example.yaml"), "w", encoding="utf-8") as f:
-            f.write("db_layout: split\n")
+            f.write("scan: {}\n")
         git(seed, "add", ".")
         git(seed, "commit", "-q", "-m", "seed")
         git(seed, "push", "-q", "-u", "origin", "master")
@@ -80,11 +80,9 @@ class SplitSyncTwoClones(unittest.TestCase):
         for d in (self.dash, self.scan):
             subprocess.run(["git", "clone", "-q", self.origin, d], check=True, env=_ENV, capture_output=True)
         with open(os.path.join(self.dash, "config.yaml"), "w", encoding="utf-8") as f:  # רק מחשב הבעלים (יש config.yaml) דוחף
-            f.write("db_layout: split\ntelegram: {bot_token: x, chat_id: y}\n")
+            f.write("telegram: {bot_token: x, chat_id: y}\n")
         self.scan_tmp = os.path.join(self.tmp, "scan_tmpdir")
         os.makedirs(self.scan_tmp)
-        self._prev_layout = store.layout()
-        store.set_layout("split")
         self.patches = [
             mock.patch.object(cloud_sync, "ROOT_DIR", self.dash),
             mock.patch.object(cloud_sync, "CONFIG_PATH", os.path.join(self.dash, "config.yaml")),
@@ -98,17 +96,16 @@ class SplitSyncTwoClones(unittest.TestCase):
     def tearDown(self):
         for p in self.patches:
             p.stop()
-        store.set_layout(self._prev_layout)
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     # --- עזרים ---
-    def scanner_run(self, value, pull=True, layout="split"):
+    def scanner_run(self, value, pull=True):
         """ריצת סורק: כותב ל-alerts.db ומריץ את צעד ה-commit האמיתי של ה-workflows."""
         if pull:  # כמו actions/checkout בתחילת כל ריצה
             git(self.scan, "pull", "-q", "--rebase")
         add_row(os.path.join(self.scan, "alerts.db"), "scan", value)
         r = subprocess.run([_bash(), CI_SCRIPT], cwd=self.scan, capture_output=True, text=True,
-                           env={**_ENV, "DB_LAYOUT": layout, "TMPDIR": self.scan_tmp})
+                           env={**_ENV, "TMPDIR": self.scan_tmp})
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         return r.stdout
 
@@ -158,7 +155,7 @@ class SplitSyncTwoClones(unittest.TestCase):
         self.scanner_commit_only("s1")
         self.assertEqual(self.user_action("u1"), "pushed")
         r = subprocess.run([_bash(), CI_SCRIPT], cwd=self.scan, capture_output=True, text=True,
-                           env={**_ENV, "DB_LAYOUT": "split", "TMPDIR": self.scan_tmp})
+                           env={**_ENV, "TMPDIR": self.scan_tmp})
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("Push rejected", r.stdout)
         self.assertNotIn("conflict", r.stdout + r.stderr)
@@ -192,16 +189,10 @@ class SplitSyncTwoClones(unittest.TestCase):
         self.assertEqual(sorted(r[0] for r in c.execute("SELECT v FROM wl")), ["u0", "u_local"])
         c.close()
 
-    def test_legacy_branch_still_pushes(self):
-        """המתג עדיין legacy בענן: ה-workflows עכשיו קוראים לסקריפט - הענף הישן חייב להמשיך לדחוף כרגיל."""
-        out = self.scanner_run("s1", layout="legacy")
-        self.assertIn("db_layout: legacy", out)
-        self.assertEqual(rows_at(self.origin, "master", "alerts.db", "scan"), ["s0", "s1"])
-
     def test_no_change_no_commit(self):
         git(self.scan, "pull", "-q", "--rebase")
         before = git(self.origin, "rev-parse", "master")
-        r = subprocess.run([_bash(), CI_SCRIPT], cwd=self.scan, capture_output=True, text=True, env={**_ENV, "DB_LAYOUT": "split"})
+        r = subprocess.run([_bash(), CI_SCRIPT], cwd=self.scan, capture_output=True, text=True, env={**_ENV})
         self.assertEqual(r.returncode, 0)
         self.assertIn("No change", r.stdout)
         self.assertEqual(git(self.origin, "rev-parse", "master"), before)

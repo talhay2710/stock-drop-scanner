@@ -58,9 +58,8 @@ def _run(cmd: list[str]) -> subprocess.CompletedProcess:
 
 def _sync_alerts_db(local_path: str) -> bool:
     """מעדכן את alerts.db המקומי מהענן בלי git pull: `git pull` נכשל כשהענף המקומי התפצל מ-origin (למשל שינויי ממשק שעוד לא עלו) או
-    כשיש שינויים מקומיים, ואז ההתראות החדשות מהענן אף פעם לא מגיעות לכאן. כאן: fetch, ואז מיזוג ברמת עמודה (src/db_merge.py) של הקובץ
-    מ-origin/master (נתוני הסריקה של הבוט) עם הקובץ המקומי (קנייה/מכירה/התראות מחיר שבבעלות הדשבורד) - אף צד לא דורס את השני."""
-    from src import db_merge
+    כשיש שינויים מקומיים, ואז ההתראות החדשות מהענן אף פעם לא מגיעות לכאן. alerts.db (=נתוני הסורק) נכתב רק ע"י הסורק בענן, אז כאן
+    פשוט fetch וכתיבת הקובץ מ-origin/master על העותק המקומי (נתוני המשתמש ב-user.db, לא נוגעים בו)."""
     creationflags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
     fetch = _run(["git", "fetch", "--quiet", "origin"])
     if fetch.returncode != 0:
@@ -70,22 +69,20 @@ def _sync_alerts_db(local_path: str) -> bool:
     if show.returncode != 0 or not show.stdout:
         logger.warning("git show alerts.db נכשל: %s", show.stderr.decode("utf-8", "replace").strip())
         return False
-    origin_tmp, merged_tmp = local_path + ".origin.tmp", local_path + ".merged.tmp"
+    tmp = local_path + ".origin.tmp"
     try:
-        with open(origin_tmp, "wb") as f:
+        with open(tmp, "wb") as f:
             f.write(show.stdout)
-        db_merge.merge(origin_tmp, local_path, merged_tmp)
-        os.replace(merged_tmp, local_path)
+        os.replace(tmp, local_path)
         return True
     except Exception as e:
-        logger.warning("מיזוג alerts.db מהענן נכשל: %s", e)
+        logger.warning("עדכון alerts.db מהענן נכשל: %s", e)
         return False
     finally:
-        for tmp in (origin_tmp, merged_tmp):
-            try:
-                os.remove(tmp)
-            except OSError:
-                pass
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
 
 
 def _load_state() -> dict:

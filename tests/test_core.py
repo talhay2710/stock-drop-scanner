@@ -381,8 +381,8 @@ class ForwardTestSummary(unittest.TestCase):
         conn = store.get_conn(":memory:")
         conn.execute(
             "INSERT INTO alerts (scan_date, scan_ts, ticker, index_name, pct_change, last_close, prev_close, sector, "
-            "dist_from_ma50_pct, intraday_recovery_pct, is_manual_trade, reason_text, overreaction_score) "
-            "VALUES ('2026-10-12', '2026-10-12T10:30:00+03:00', 'X.TA', 'TA35', -6.0, 100, 106, 'Utilities', -12.0, 0, 0, 'x', 50)"
+            "dist_from_ma50_pct, intraday_recovery_pct, reason_text, overreaction_score) "
+            "VALUES ('2026-10-12', '2026-10-12T10:30:00+03:00', 'X.TA', 'TA35', -6.0, 100, 106, 'Utilities', -12.0, 0, 'x', 50)"
         )
         conn.commit()
         s = forward_test.summary(conn, {"position_size": {"ILS": 5000}, "fees": {}})
