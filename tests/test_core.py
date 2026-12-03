@@ -551,6 +551,19 @@ class PersonalAtrTarget(unittest.TestCase):
         row = {"history": None}
         self.assertIsNone(scanner._atr_pct_for_target(row, "2026-12-02"))   # לפני התאריך: בלי חישוב בכלל
 
+class PostAlertPerRowTarget(unittest.TestCase):
+    """evaluate מקבל גם יעד לכל שורה (יעד אישי ATR מ-3.12.2026): שורה עם יעד 8% לא נחשבת הצלחה על עלייה של 6%."""
+
+    def test_series_target(self):
+        import pandas as pd
+        from src import post_alert
+        df = pd.DataFrame({"last_close": [100.0, 100.0], "stop_loss": [90.0, 90.0], "entry_limit": [100.0, 100.0],
+                           "max_up_3": [6.0, 6.0], "max_dn_3": [-1.0, -1.0], "last_3": [2.0, 2.0]})
+        ev = post_alert.evaluate(df, pd.Series([5.0, 8.0]), 3)
+        self.assertEqual(list(ev["outcome"]), ["hit_target", "neither"])
+        self.assertEqual(list(ev["ret"]), [5.0, 2.0])
+
+
 
 if __name__ == "__main__":
     unittest.main()

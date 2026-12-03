@@ -2,7 +2,7 @@
   - אין מסחר אמיתי (Volume>0) ביותר מ-95% ממניות ת"א35 ולא מופיע בקובץ => חג שחסר
     (רק לימים ישנים מ-5 ימים: חור זמני של yfinance, כמו 30.9.2026, מתמלא תוך ימים)
   - מופיע בקובץ כסגור אבל יש בו מסחר אמיתי => חג שגוי בקובץ
-  - בדצמבר ועדיין אין חגים של השנה הבאה בקובץ => להוסיף את הלוח
+  - בנובמבר-דצמבר ועדיין אין חגים של השנה הבאה בקובץ => להוסיף את הלוח
 מדפיס פערים ויוצא עם קוד 1 (ריצה שבועית ב-.github/workflows/calendar_check.yml,
 כשל = מייל מ-GitHub). רץ מקומית: python check_tase_calendar.py"""
 import datetime as dt
@@ -23,11 +23,11 @@ def main() -> int:
     problems: list[str] = []
 
     # בין החגים של סוכות לפסח אין ימי סגירה, אז "הקובץ נגמר מוקדם" לבדו לא תקלה -
-    # אבל בדצמבר חייב להיות כבר לוח של השנה הבאה.
+    # אבל מנובמבר חייב להיות כבר לוח של השנה הבאה.
     if not closed:
         problems.append("הקובץ ריק")
-    elif today.month == 12 and max(closed).year <= today.year:
-        problems.append(f"דצמבר ועדיין אין חגים של {today.year + 1} בקובץ (האחרון: {max(closed)})")
+    elif today.month >= 11 and max(closed).year <= today.year:
+        problems.append(f"נובמבר-דצמבר ועדיין אין חגים של {today.year + 1} בקובץ (האחרון: {max(closed)})")
 
     tickers = constituents.get_constituents("TA35")
     data = yf.download(

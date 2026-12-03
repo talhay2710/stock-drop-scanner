@@ -95,3 +95,16 @@ jobs:
       - name: Commit alerts.db if changed
         if: steps.pause.outputs.paused != '1'
         run: bash ci_commit_alerts_db.sh
+
+      # גיבוי לטריגר ה-schedule של "Keep Dashboard Awake", ש-GitHub מריץ רק כמה פעמים ביום למרות cron של 20 דקות. הסריקה רצה בעקביות
+      # כל 5 דקות (cron-job.org), אז פעם בחצי שעה היא מפעילה ידנית (workflow_dispatch) גם את הערת האתר הציבורי.
+      # continue-on-error: כשל כאן (למשל הרשאת actions) לא אמור לפגוע בסריקה; ה-concurrency של ה-workflow מונע ריצות חופפות.
+      - name: Dispatch keep-awake (twice an hour)
+        if: steps.pause.outputs.paused != '1'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ $((10#$(date -u +%M) % 30)) -lt 5 ]; then
+            gh workflow run keep_dashboard_awake.yml --repo "${{ github.repository }}"
+          fi

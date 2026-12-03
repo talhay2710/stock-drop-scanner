@@ -9,6 +9,15 @@ import sys
 import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
+
+
+def _html_frame(html: str, height: int) -> None:
+    """iframe עם HTML מוטמע. st.components.v1.html הוכרז כמיועד להסרה (סטרימליט מצביע על st.iframe), לכן קודם st.iframe,
+    כשהמתג use_st_iframe דלוק (ברירת מחדל: כבוי עד שמאומת ויזואלית) ובגרסה שיש בה אותו; אחרת components.html. גובה 0 (iframe עזר בלי תוכן נראה) לא נתמך ב-st.iframe, ולכן 1 פיקסל שמוסתר ב-CSS."""
+    if hasattr(st, "iframe") and (globals().get("cfg") or {}).get("use_st_iframe", False):  # מתג: עדיין לא אומת ויזואלית באתר הציבורי
+        st.iframe(html, height=max(int(height), 1))
+    else:
+        components.html(html, height=height)
 import yaml
 
 
@@ -810,7 +819,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-components.html(
+_html_frame(
     """
     <script>
       var doc = window.parent.document;
@@ -1418,7 +1427,7 @@ with st.container(key="nav_tabs_row"):
         st.markdown(_V3_BRAND_HTML, unsafe_allow_html=True)
     _nav_cols = _all_nav_cols[1:1 + len(_TAB_DEFS)]
     with _all_nav_cols[-1]:
-        components.html(_V3_TOOLS_HTML, height=40)
+        _html_frame(_V3_TOOLS_HTML, 40)
     for _nav_col, (_nav_key, _nav_label) in zip(_nav_cols, _TAB_DEFS):
         with _nav_col:
             if st.button(
@@ -3726,16 +3735,31 @@ _HEBREW_SOURCES = {"Globes", "Calcalist"}
 
 @st.cache_data(ttl=300)
 def get_footer_news(top_names_tickers: list, is_israeli: bool) -> dict:
-    il_company_names = set(constituents.get_il_name_map("TA35").values()) \
-        | set(constituents.get_il_name_map("TA125").values())
-    general_all = news.get_general_market_news(limit=20, il_company_names=il_company_names)
+    # כל פניות הרשת (כותרות כלליות + כותרות לכל מניה מובילה) במקביל: ברצף זה לקח 12-17 שניות בטעינה ראשונה (3.12.2026)
+    def _general():
+        il_company_names = set(constituents.get_il_name_map("TA35").values())             | set(constituents.get_il_name_map("TA125").values())
+        return news.get_general_market_news(limit=20, il_company_names=il_company_names)
+
+    def _stock(name_ticker):
+        name, ticker = name_ticker
+        return news.get_recent_headlines(ticker, True, name)  # תמיד לחפש גם ב-Globes/Calcalist
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(2, len(top_names_tickers) + 1)) as pool:
+        general_f = pool.submit(_general)
+        stock_fs = [(nt[0], pool.submit(_stock, nt)) for nt in top_names_tickers]
+        try:
+            general_all = general_f.result(timeout=40)
+        except Exception:
+            general_all = []
+        stock_news = {}
+        for name, f in stock_fs:
+            try:
+                heads = [h for h in f.result(timeout=40) if h.get("source") in _HEBREW_SOURCES][:1]
+            except Exception:
+                heads = []
+            if heads:
+                stock_news[name] = heads
     general = [h for h in general_all if h.get("source") in _HEBREW_SOURCES][:4]
-    stock_news = {}
-    for name, ticker in top_names_tickers:
-        heads = news.get_recent_headlines(ticker, True, name)  # תמיד לחפש גם ב-Globes/Calcalist
-        heads = [h for h in heads if h.get("source") in _HEBREW_SOURCES][:1]
-        if heads:
-            stock_news[name] = heads
     return {"general": general, "stock_news": stock_news}
 
 
@@ -4998,7 +5022,7 @@ def _render_home_v3() -> None:
             elif k in last_good:
                 changes[k] = last_good[k]
         _html = _get_live_index_v3_template().replace("__ARGS_JSON__", json.dumps(_v3_index_cards(changes)))
-        components.html(_html, height=190)
+        _html_frame(_html, 190)
 
     _home_indices()
 
@@ -5064,7 +5088,7 @@ def _render_home_v3() -> None:
             news_items = []
         st.markdown('<div style="height:20px"></div>', unsafe_allow_html=True)  # אותו מרווח בין סעיפים (60px) כמו בשאר העמוד
         # זמני מסחר לרוחב כל העמוד (שני השווקים זה לצד זה), החדשות מתחתיהם
-        components.html(ui_v3.hours_iframe(markets), height=110)  # שעון רץ (שניות) בצד הלקוח; הגובה מתכוונן ב-fit()
+        _html_frame(ui_v3.hours_iframe(markets), 110)  # שעון רץ (שניות) בצד הלקוח; הגובה מתכוונן ב-fit()
         st.markdown('<div style="height:40px"></div>', unsafe_allow_html=True)
         st.markdown(f'<div class="v3h">{ui_v3.news_section(news_items)}</div>', unsafe_allow_html=True)
         st.markdown(f'<div class="v3h">{ui_v3.home_footer()}</div>', unsafe_allow_html=True)

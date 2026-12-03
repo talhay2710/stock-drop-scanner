@@ -31,7 +31,7 @@ CREATE TABLE price_alert_triggers (
 USER_DDL_IF_NOT_EXISTS = """
 CREATE TABLE IF NOT EXISTS positions (
     alert_id INTEGER PRIMARY KEY, entry_price REAL NOT NULL, qty REAL NOT NULL, bought_at TEXT, stop_price REAL,
-    is_manual INTEGER NOT NULL DEFAULT 0
+    is_manual INTEGER NOT NULL DEFAULT 0, target_pct REAL  -- יעד אישי של האחזקה באחוזים (3.12.2026); NULL = היעד של ההתראה
 );
 CREATE TABLE IF NOT EXISTS alert_flags (alert_id INTEGER PRIMARY KEY, is_manual INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS price_alerts (

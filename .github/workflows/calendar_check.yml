@@ -1,7 +1,7 @@
 name: TASE Calendar Check
 
 # בדיקה שבועית שלוח החגים (data/tase_closed_days.csv) תואם את נתוני השוק בפועל.
-# כשל = מייל מ-GitHub => לעדכן את הקובץ.
+# כשל = מייל מ-GitHub => לעדכן את הקובץ. בנוסף: התראה כשהמאגר מתנפח (alerts.db נדחף כל כמה דקות, כל גרסה נשמרת בהיסטוריה).
 on:
   schedule:
     - cron: "0 6 * * 0"
@@ -18,3 +18,14 @@ jobs:
           cache: "pip"
       - run: pip install -r requirements.txt
       - run: python check_tase_calendar.py
+      - name: Repo size guard
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          kb=$(gh api repos/${{ github.repository }} --jq .size)
+          echo "repo size: $((kb/1024)) MB"
+          if [ "$kb" -gt 614400 ]; then
+            echo "::error::המאגר עבר 600MB - הגיע הזמן לצמצם היסטוריה/להעביר טבלאות כבדות מ-alerts.db"
+            exit 1
+          fi

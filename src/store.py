@@ -127,6 +127,8 @@ def _attach_split(conn: sqlite3.Connection, db_path: str) -> None:
     conn.execute("ATTACH DATABASE ? AS user", (user_db_path(db_path),))
     conn.executescript(ds.USER_DDL_IF_NOT_EXISTS.replace("CREATE TABLE IF NOT EXISTS ", "CREATE TABLE IF NOT EXISTS user."))
     conn.executescript(ds.SCAN_STATE_DDL_IF_NOT_EXISTS)
+    if not any(r[1] == "target_pct" for r in conn.execute("PRAGMA user.table_info(positions)")):  # user.db שנוצר לפני 3.12.2026
+        conn.execute("ALTER TABLE user.positions ADD COLUMN target_pct REAL")
 
 
 def get_conn(db_path: str) -> sqlite3.Connection:
@@ -212,6 +214,26 @@ def mark_as_bought(
     if is_manual_trade:
         conn.execute("INSERT OR REPLACE INTO user.alert_flags (alert_id, is_manual) VALUES (?, 1)", (alert_id,))
     conn.commit()
+
+
+def backfill_position_targets(conn: sqlite3.Connection) -> list[tuple]:
+    """יעד אישי (ATR) לאחזקות פתוחות של התראות מלפני 3.12.2026, שנשארו על היעד הקבוע: positions.target_pct = strategy.atr_target_pct
+    לפי ה-ATR שנשמר להתראה (alert_features.atr_pct). לא נוגע באחזקה ידנית, באחזקה שכבר יש לה יעד אישי, או כשחסר ATR.
+    מחזיר [(alert_id, ticker, target_pct)] שעודכנו."""
+    from . import alert_features, strategy
+    alert_features.ensure_table(conn)
+    rows = conn.execute(
+        "SELECT p.alert_id, a.ticker, f.atr_pct FROM user.positions p JOIN alerts a ON a.id = p.alert_id "
+        "LEFT JOIN main.alert_features f ON f.alert_id = p.alert_id "
+        "WHERE p.target_pct IS NULL AND p.is_manual = 0 AND a.target_pct IS NULL").fetchall()
+    done = []
+    for alert_id, ticker, atr in rows:
+        pct = strategy.atr_target_pct(atr)
+        if pct:
+            conn.execute("UPDATE user.positions SET target_pct = ? WHERE alert_id = ?", (pct, alert_id))
+            done.append((alert_id, ticker, pct))
+    conn.commit()
+    return done
 
 
 def update_holding_stop_price(conn: sqlite3.Connection, alert_id: int, holding_stop_price: float) -> None:
@@ -390,7 +412,7 @@ def get_bought_holdings(conn: sqlite3.Connection) -> list[dict]:
     cur = conn.execute(
         "SELECT a.id, a.ticker, a.company_name, a.index_name, p.entry_price AS actual_entry_price, p.qty AS actual_qty, "
         "hs.last_gain_alert_pct, p.bought_at, COALESCE(hs.stop_alert_active, 0) AS stop_alert_active, "
-        "p.stop_price AS holding_stop_price, a.target_base, " + alerts_target_pct_sql(conn, "a.") + " AS target_pct, COALESCE(hs.target_alert_active, 0) AS target_alert_active, "
+        "p.stop_price AS holding_stop_price, a.target_base, COALESCE(p.target_pct, " + alerts_target_pct_sql(conn, "a.") + ") AS target_pct, COALESCE(hs.target_alert_active, 0) AS target_alert_active, "
         "p.is_manual AS is_manual_trade, COALESCE(hs.hold_alert_sent, 0) AS hold_alert_sent "
         "FROM user.positions p JOIN alerts a ON a.id = p.alert_id "
         "LEFT JOIN main.holding_state hs ON hs.alert_id = p.alert_id ORDER BY a.id"
@@ -644,6 +666,7 @@ _SPLIT_COL_EXPR = {
     "stop_alert_active": "COALESCE(hs.stop_alert_active, 0)",
     "target_alert_active": "COALESCE(hs.target_alert_active, 0)",
     "hold_alert_sent": "COALESCE(hs.hold_alert_sent, 0)",
+    "target_pct": "COALESCE(p.target_pct, a.target_pct)",  # יעד אישי של האחזקה (positions) גובר על יעד ההתראה
 }
 _SPLIT_FROM = (
     "alerts a LEFT JOIN user.positions p ON p.alert_id = a.id LEFT JOIN user.alert_flags f ON f.alert_id = a.id "

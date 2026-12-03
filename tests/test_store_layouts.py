@@ -206,6 +206,27 @@ class Holdings(_Base):
         self.assertEqual(conn.execute("SELECT COUNT(*) FROM main.holding_state WHERE alert_id = 1").fetchone()[0], 0)
         conn.close()
 
+class PersonalTarget(_Base):
+    """יעד אישי של אחזקה (positions.target_pct, 3.12.2026) גובר על יעד ההתראה, ומתמלא רטרואקטיבית מה-ATR השמור."""
+
+    def test_backfill_and_override(self):
+        conn = store.get_conn(self.path)
+        self._buy(conn)  # אחזקה 1 (רגילה) ו-2 (ידנית)
+        from src import alert_features
+        alert_features.ensure_table(conn)
+        conn.execute("INSERT INTO alert_features (alert_id, atr_pct) VALUES (1, 4.0)")
+        conn.execute("INSERT INTO alert_features (alert_id, atr_pct) VALUES (2, 4.0)")
+        conn.commit()
+        done = store.backfill_position_targets(conn)
+        self.assertEqual(done, [(1, "AAA.TA", 3.0)])  # 0.75*4 = 3.0; הידנית לא נוגעים
+        by_id = {r["id"]: r for r in store.get_bought_holdings(conn)}
+        self.assertEqual((by_id[1]["target_pct"], by_id[2]["target_pct"]), (3.0, None))
+        df = store.read_alerts_df(conn, columns=["id", "target_pct"], where="id IN (1, 2)", order="id")
+        self.assertEqual(df["target_pct"].tolist()[0], 3.0)
+        self.assertEqual(store.backfill_position_targets(conn), [])  # אידמפוטנטי
+        conn.close()
+
+
 
 if __name__ == "__main__":
     unittest.main()

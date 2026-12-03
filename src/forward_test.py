@@ -43,7 +43,11 @@ def load_merged(conn) -> pd.DataFrame:
 def load_evaluated(conn, target: float | None = None) -> pd.DataFrame:
     """התראות שנסגרו (הגיעו ליעד / סטופ / פג זמן) עם y (1=הגיע ליעד), ret (תשואה ברוטו %) ו-score."""
     merged = load_merged(conn)
-    ev = post_alert.evaluate(merged, st.TARGET_PCT if target is None else target, st.HOLD_MAX_DAYS)
+    if target is None:
+        # היעד בפועל של כל התראה: היעד האישי (ATR) שנשמר איתה מ-3.12.2026, ואם אין (התראות ישנות, חסר ATR) - היעד הקבוע
+        pers = pd.to_numeric(merged["target_pct"], errors="coerce") if "target_pct" in merged.columns else pd.Series(float("nan"), index=merged.index)
+        target = pers.where(pers > 0, st.TARGET_PCT)
+    ev = post_alert.evaluate(merged, target, st.HOLD_MAX_DAYS)
     ev = ev[ev["outcome"] != "pending"].copy()
     ev["y"] = (ev["outcome"] == "hit_target").astype(int)
     return ev

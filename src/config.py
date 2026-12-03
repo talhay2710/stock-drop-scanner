@@ -130,7 +130,18 @@ def _tester_db(src: str) -> str:
     except Exception:
         last = 0.0
     if not os.path.exists(dst) or src_m > last or _tester_contaminated(dst):
-        _tester_build(src, dst)
+        try:
+            _tester_build(src, dst)
+        except OSError:
+            # Windows: העותק פתוח בתהליך אחר (חיבור שמור של סשן קודם) ולכן אי אפשר להחליף אותו; ממשיכים עם העותק הקיים ובונים שוב בפעם
+            # הבאה. אם אין עותק בכלל - אין מה להמשיך איתו, והשגיאה עולה. (בענן, Linux, ההחלפה תמיד מצליחה.)
+            try:
+                os.remove(dst + ".new")
+            except OSError:
+                pass
+            if not os.path.exists(dst):
+                raise
+            return dst
     with open(marker, "w") as f:
         f.write(str(src_m))
     _tester_verified_src_mtime = src_m
