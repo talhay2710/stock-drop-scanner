@@ -21,20 +21,26 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Cache Playwright browser
-        uses: actions/cache@v4
-        id: playwright-cache
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-chromium-${{ runner.os }}
 
       # ר' run_wake_dashboard.py להסבר המלא - ping רגיל (HTTP) לא מספיק, כי
       # Streamlit Cloud מחזיר את מסך "Zzzz" גם לו בהצלחה (200 OK) בלי להעיר
       # כלום בפועל. צריך דפדפן אמיתי שלוחץ על הכפתור. מורידים את הדפדפן (115MB)
       # רק אם אין אותו במטמון - בלי זה, כל ריצה (כל 20 דק') הייתה מורידה אותו
       # מחדש ומנצלת יותר דקות Actions ממה שהתיקון הזה אמור לחסוך.
+      # הדפדפן במטמון חייב להתאים לגרסת playwright שהותקנה (כל גרסה מצפה לגרסת chromium מסוימת): בלי הגרסה במפתח,
+      # מטמון ישן עם playwright חדש נכשל תוך שנייה ב-"Executable doesn't exist" (3.12.2026: הבדיקה נכשלה ככה מדי יום).
       - name: Install Playwright
-        run: pip install playwright requests pyyaml
+        id: pw
+        run: |
+          pip install playwright requests pyyaml
+          echo "version=$(pip show playwright | awk '/^Version:/{print $2}')" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright browser
+        uses: actions/cache@v4
+        id: playwright-cache
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ steps.pw.outputs.version }}
       - name: Install Playwright browser (if not cached)
         if: steps.playwright-cache.outputs.cache-hit != 'true'
         run: python -m playwright install --with-deps chromium
