@@ -3369,7 +3369,7 @@ def _alert_context_html(r, cur_change, cur_gap, cur_px=None, hold_days: int = 3,
     aria = "סולם מחירים: " + ", ".join(f"{n} {t}" for n, v, t, _ in pts if v is not None)
     cur = None if (cur_change is None or pd.isna(cur_change) or cur_gap) else float(cur_change)
     price = ui_v3.price_block(
-        _f("pct_change"), cur, ((last / low - 1) * 100) if (last and low) else None, _price_text(low, idx), _f("intraday_recovery_pct"),
+        _f("pct_change"), cur, ((last / low - 1) * 100) if (last and low) else None, _f("intraday_recovery_pct"),
         _f("dist_from_ma50_pct"), _f("rsi"), _f("volume_ratio"), ui_v3.price_ladder(pts, aria),
     )
     return (ui_v3.history_block(ui_v3.short_name(r.get("company_name") or r["ticker"]), h, hold_label, mine, with_title=False)

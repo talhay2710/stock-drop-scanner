@@ -63,12 +63,12 @@ class Ladder(unittest.TestCase):
 
 class PriceBlock(unittest.TestCase):
     def test_has_both_drops(self):
-        html = ui_v3.price_block(-3.1, -1.2, 1.7, "325.6", 24.0, -13.2, 48.0, 0.4, "")
+        html = ui_v3.price_block(-3.1, -1.2, 1.7, 24.0, -13.2, 48.0, 0.4, "")
         self.assertIn("ירידה בזמן ההתראה", html)
         self.assertIn("-3.1%", html)
         self.assertIn("ירידה נוכחית", html)
         self.assertIn("-1.2%", html)
-        self.assertIn("ירידה נוכחית", ui_v3.price_block(-3.1, None, None, "", None, None, None, None, ""))
+        self.assertIn("ירידה נוכחית", ui_v3.price_block(-3.1, None, None, None, None, None, None, None, ""))
 
 
 class MyTrades(unittest.TestCase):

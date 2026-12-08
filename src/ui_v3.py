@@ -1011,15 +1011,15 @@ def price_ladder(points: list[tuple[str, float | None, str, str]], aria: str) ->
     )
 
 
-def price_block(drop_alert: float | None, drop_now: float | None, above_low: float | None, low_txt: str, recovery: float | None,
+def price_block(drop_alert: float | None, drop_now: float | None, above_low: float | None, recovery: float | None,
                 ma50: float | None, rsi: float | None, vol: float | None, ladder: str) -> str:
     kv = ""
     if drop_alert is not None:
         kv += _kv("ירידה בזמן ההתראה", num(signed(drop_alert, 1, "%")), "מהסגירה הקודמת", cls_for(drop_alert))
     kv += _kv("ירידה נוכחית", "—" if drop_now is None else num(signed(drop_now, 1, "%")), "מהסגירה הקודמת", "" if drop_now is None else cls_for(drop_now))
     if above_low is not None:
-        rec = f', התאוששות {num(f"{recovery:.0f}%")} מהטווח' if recovery is not None else ""
-        kv += _kv("מעל הנמוך היומי", num(signed(above_low, 1, "%")), f'נמוך {num(low_txt)}{rec}')
+        rec = f'מיקום בטווח היומי {num(f"{recovery:.0f}%")}, מ-{num("0%")} בנמוך עד {num("100%")} בשיא' if recovery is not None else ""
+        kv += _kv("מעל הנמוך היומי", num(signed(above_low, 1, "%")), rec)
     if ma50 is not None:
         kv += _kv("מהממוצע של 50 יום", num(signed(ma50, 1, "%")), f'RSI {num(f"{rsi:.0f}")}' if rsi is not None else "", cls_for(ma50))
     if vol is not None:
