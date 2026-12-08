@@ -217,6 +217,15 @@ def suggest_strategy(last_close: float, last_low: float | None,
 # ברוטו, לפני עמלות ומס. התראות מקובצות בימים (30 ימים בלבד) - לבחון מחדש עם עוד נתונים.
 # ---------------------------------------------------------------------------
 HOLD_MAX_DAYS = 3
+
+
+def configured_hold_days(cfg: dict | None) -> int:
+    """אופק ההחזקה שהמשתמש קבע בהגדרות (hold_max_days, ימי מסחר); בלי הגדרה - HOLD_MAX_DAYS. משפיע על התראת ההחזקה והתצוגות של
+    האחזקות; מדגם המעקב-קדימה והסיגנל נשארים לפי HOLD_MAX_DAYS (כך נבדקה האסטרטגיה)."""
+    try:
+        return max(1, min(30, int((cfg or {}).get("hold_max_days", HOLD_MAX_DAYS))))
+    except (TypeError, ValueError):
+        return HOLD_MAX_DAYS
 TARGET_PCT = FIXED_TARGET_PCT * 100
 SIGNAL_BUY, SIGNAL_WAIT, SIGNAL_AVOID, SIGNAL_UNKNOWN = "buy", "wait", "avoid", "unknown"
 SIGNAL_EMOJI = {SIGNAL_BUY: "🟢", SIGNAL_WAIT: "🟡", SIGNAL_AVOID: "🔴", SIGNAL_UNKNOWN: "⚪"}

@@ -113,5 +113,16 @@ class MarketBlock(unittest.TestCase):
         self.assertEqual(ui_v3.price_block(-3, -1, 1.7, 24.0, -13.0, 48.0, 0.4, "").count('class="qh"'), 3)
 
 
+class ConfiguredHoldDays(unittest.TestCase):
+    def test_default_override_and_clamp(self):
+        from src import strategy as st
+        self.assertEqual(st.configured_hold_days({}), st.HOLD_MAX_DAYS)
+        self.assertEqual(st.configured_hold_days(None), st.HOLD_MAX_DAYS)
+        self.assertEqual(st.configured_hold_days({"hold_max_days": 5}), 5)
+        self.assertEqual(st.configured_hold_days({"hold_max_days": 99}), 30)
+        self.assertEqual(st.configured_hold_days({"hold_max_days": 0}), 1)
+        self.assertEqual(st.configured_hold_days({"hold_max_days": "x"}), st.HOLD_MAX_DAYS)
+
+
 if __name__ == "__main__":
     unittest.main()

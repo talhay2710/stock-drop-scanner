@@ -217,11 +217,12 @@ def check_one(cfg: dict, conn, uid: str, chat_id, types: set) -> int:
         # החזקה מעל אופק האסטרטגיה (לא לאחזקה ידנית)
         if "holdings_hold_limit" in types and not st.get("hold_alert_sent") and not p.get("is_manual") and p.get("bought_at"):
             days_held = sc.trading_days_held(p["bought_at"], country)
-            if days_held > strategy_mod.HOLD_MAX_DAYS:
+            hold_days = strategy_mod.configured_hold_days(cfg)
+            if days_held > hold_days:
                 pnl = (current / entry - 1) * 100
                 if send("\n".join([
                     f"⏰ <b>{name} מוחזקת {days_held} ימי מסחר</b>", f"{ticker}", "",
-                    f"האסטרטגיה נבדקה על החזקה של עד {strategy_mod.HOLD_MAX_DAYS} ימי מסחר.",
+                    f"האסטרטגיה נבדקה על החזקה של עד {hold_days} ימי מסחר.",
                     f"מחיר נוכחי: {sc._format_price(current, ccy, with_unit=False)} ({sc._signed(pnl, 1, '%')} מהכניסה)",
                     f"נכנסת ב-{sc._format_price(entry, ccy, with_unit=False)}",
                 ])):

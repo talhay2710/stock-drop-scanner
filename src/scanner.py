@@ -400,7 +400,8 @@ def _check_hold_limit(cfg: dict, conn, h: dict, display_name: str, entry: float,
         return
     country = constituents.INDEX_COUNTRY_CODE.get(h.get("index_name"), "IL")
     days = trading_days_held(h["bought_at"], country)
-    if days <= strategy_mod.HOLD_MAX_DAYS:
+    hold_days = strategy_mod.configured_hold_days(cfg)
+    if days <= hold_days:
         return
 
     pnl_pct = (current / entry - 1) * 100
@@ -408,7 +409,7 @@ def _check_hold_limit(cfg: dict, conn, h: dict, display_name: str, entry: float,
         f"⏰ <b>{display_name} מוחזקת {days} ימי מסחר</b>",
         f"{h['ticker']}",
         "",
-        f"האסטרטגיה נבדקה על החזקה של עד {strategy_mod.HOLD_MAX_DAYS} ימי מסחר.",
+        f"האסטרטגיה נבדקה על החזקה של עד {hold_days} ימי מסחר.",
         f"מחיר נוכחי: {_format_price(current, ccy, with_unit=False)} ({_signed(pnl_pct, 1, '%')} מהכניסה)",
         f"נכנסת ב-{_format_price(entry, ccy, with_unit=False)}",
     ])

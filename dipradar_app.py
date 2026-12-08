@@ -2282,6 +2282,7 @@ def _autosave_holdings_alerts():
     cfg["holdings_gain_alert_step_pct"] = st.session_state.get("settings_gain_step")
     cfg["holdings_stop_warn_pct"] = st.session_state.get("settings_stop_warn")
     cfg["holdings_target_warn_pct"] = st.session_state.get("settings_target_warn")
+    cfg["hold_max_days"] = int(st.session_state.get("settings_hold_days") or strategy_mod.HOLD_MAX_DAYS)
     with open(CONFIG_PATH, "w", encoding="utf-8") as f:
         yaml.safe_dump(cfg, f, allow_unicode=True, sort_keys=False)
     _sync_and_warn("holdings alerts")
@@ -2518,6 +2519,13 @@ with st.sidebar:
                 value=float(cfg.get("holdings_target_warn_pct", TARGET_WARN_PCT)), label_visibility="collapsed",
                 key="settings_target_warn", on_change=_autosave_holdings_alerts,
             )
+            st.markdown("**אופק האסטרטגיה (ימי מסחר)**")
+            st.number_input(
+                "אופק האסטרטגיה", min_value=1, max_value=30, step=1,
+                value=strategy_mod.configured_hold_days(cfg), label_visibility="collapsed",
+                key="settings_hold_days", on_change=_autosave_holdings_alerts,
+                help="אחרי כמה ימי מסחר באחזקה תקבל התראה שהיא מעבר לאופק. משפיע גם על ברירת המחדל של זמן ההחזקה בכרטיס ההתראה ובביצועי האסטרטגיה.",
+            )
 
         with st.expander(_nm("💵 השקעה וסיכון"), key="exp_investment"):
             st.caption("קובע את גודל הפוזיציה המוצע ואת חישוב הרווח/הפסד נטו בכל התראה")
@@ -2747,6 +2755,11 @@ def _alert_signal(r) -> tuple[str, str]:
         r.get("intraday_recovery_pct"), r.get("dist_from_ma50_pct"),
         sector=r.get("sector"), alert_hour=_hour,
     )
+
+
+def _hold_days() -> int:
+    """אופק האסטרטגיה שנקבע בהגדרות (ימי מסחר)."""
+    return strategy_mod.configured_hold_days(cfg)
 
 
 # אותן אפשרויות זמן החזקה כמו בביצועי האסטרטגיה (תווית -> ימי מסחר)
@@ -3014,7 +3027,7 @@ def _open_position_form_body(chosen_row, key_prefix: str) -> None:
             _cc = "IL" if is_il else "US"
             _res = fees.compute_net_result(
                 country_code=_cc, buy_price=add_entry, sell_price=add_entry * (1 + strategy_mod.target_frac()),
-                position_size_ccy=add_amount, holding_days=strategy_mod.HOLD_MAX_DAYS, fees_cfg=cfg["fees"],
+                position_size_ccy=add_amount, holding_days=_hold_days(), fees_cfg=cfg["fees"],
             )
             _ccy_sym = CURRENCY_SYMBOLS.get(_res.currency, _res.currency)
             _fee_share = (_res.total_commission / _res.gross_pnl * 100) if _res.gross_pnl > 0 else 0
@@ -3319,7 +3332,7 @@ def _render_alerts_v3(todays_alerts: pd.DataFrame, is_fallback_day: bool, last_s
                     _cum_lbl.markdown(f'<div class="v3h cumline"><small>שינוי מצטבר</small> {_cum_txt}</div>', unsafe_allow_html=True)
                     st.markdown('<div class="v3h">' + _card_bottom + '</div>', unsafe_allow_html=True)
                     st.markdown('<div class="v3h">' + ui_v3.history_title(ui_v3.short_name(r.get("company_name") or r["ticker"])) + '</div>', unsafe_allow_html=True)
-                    _hold_default = next((k for k, v in _ALERT_HOLD.items() if v == strategy_mod.HOLD_MAX_DAYS), "3 ימים")
+                    _hold_default = next((k for k, v in _ALERT_HOLD.items() if v >= _hold_days()), "14 ימים ומעלה")
                     with st.container(horizontal=True, vertical_alignment="center", gap="small", key=f"alert_cum_row_hist_{rid}"):
                         st.markdown('<div class="v3h cumline"><small>תוצאות לפי החזקה עד</small></div>', unsafe_allow_html=True)
                         _hold_pick = st.segmented_control(
@@ -3897,7 +3910,7 @@ def _render_perf_v3() -> None:
         return
 
     _target_default = f"{int(round(strategy_mod.target_pct()))}%"
-    _hold_default = next((k for k, v in _PERF_HOLD.items() if v == strategy_mod.HOLD_MAX_DAYS), "3 ימים")
+    _hold_default = next((k for k, v in _PERF_HOLD.items() if v >= _hold_days()), "14 ימים ומעלה")
     _ss = st.session_state
     # הבחירה האחרונה נשמרת בקובץ: חוזרת גם אחרי החלפת טאב/רענון/הפעלה מחדש (Streamlit מוחק מצב של ווידג'ט שלא הוצג)
     _prefs = _load_ui_prefs()
@@ -4452,7 +4465,7 @@ def _render_holdings_v3(rows: list[dict], render_open_expander) -> None:
                         '<div class="v3h hw">' + ui_v3.hold_row(
                             r["name"], str(r["ticker"]).replace(".TA", ""), sym_r, r.get("current_value"), r.get("portfolio_pct"),
                             r.get("pnl"), r["pnl_pct"], r.get("daily_change_amt"), r.get("daily_pct"), _stop_gap, _tgt_gap,
-                            r.get("trading_days_held"), strategy_mod.HOLD_MAX_DAYS,
+                            r.get("trading_days_held"), _hold_days(),
                             get_holding_sparkline(r["ticker"], r.get("bought_at")), r.get("entry") or None,
                             (r.get("entry_signal_text") or "", r.get("entry_signal_color") or ""), out, is_open, r.get("net_pnl"),
                             _tgt_gap is not None and _tgt_gap < 0 and not out, _tgt_pct,
@@ -4485,7 +4498,7 @@ def _render_holdings_v3(rows: list[dict], render_open_expander) -> None:
                             stop_px=px0(stop) if stop else "", tgt_px=px0(tgt_price) if tgt_price else "", sector=_sec,
                             mobile_strip=ui_v3.hold_mobile_strip(
                                 r.get("current_value"), sym_r, r.get("portfolio_pct"), _stop_gap, _tgt_gap,
-                                r.get("trading_days_held"), strategy_mod.HOLD_MAX_DAYS, r.get("pnl"), r.get("net_pnl"), _tgt_pct),
+                                r.get("trading_days_held"), _hold_days(), r.get("pnl"), r.get("net_pnl"), _tgt_pct),
                         ) + "</div></div>", unsafe_allow_html=True,
                     )
                     _v3_sell_flow(r, "form")
@@ -5003,10 +5016,10 @@ def _home_notice_items(rows: list[dict], day_pct: float | None, fresh_alerts: pd
     for r in rows:
         held = r.get("trading_days_held")
         if held:
-            if held == strategy_mod.HOLD_MAX_DAYS:
-                hold_days.append(("warn", r["name"], f"יום ההחזקה האחרון לפי האסטרטגיה ({N(str(held))} מתוך {N(str(strategy_mod.HOLD_MAX_DAYS))})"))
-            elif strategy_mod.HOLD_MAX_DAYS < held <= strategy_mod.HOLD_MAX_DAYS + 2:  # רק חריגה טרייה - אחזקות ותיקות לא מציפות את הסבב
-                hold_days.append(("warn", r["name"], f"מוחזקת {N(str(held))} ימי מסחר, מעבר לאופק של {N(str(strategy_mod.HOLD_MAX_DAYS))}"))
+            if held == _hold_days():
+                hold_days.append(("warn", r["name"], f"יום ההחזקה האחרון לפי האסטרטגיה ({N(str(held))} מתוך {N(str(_hold_days()))})"))
+            elif _hold_days() < held <= _hold_days() + 2:  # רק חריגה טרייה - אחזקות ותיקות לא מציפות את הסבב
+                hold_days.append(("warn", r["name"], f"מוחזקת {N(str(held))} ימי מסחר, מעבר לאופק של {N(str(_hold_days()))}"))
     # התיק מול המדד
     try:
         if day_pct is not None and rows:
