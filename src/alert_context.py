@@ -66,3 +66,29 @@ def sector_counts(hist: pd.DataFrame, row) -> dict | None:
     prev_day = str(earlier["scan_date"].max()) if not earlier.empty else None
     prev = int(earlier[(earlier["scan_date"] == prev_day) & (earlier["sector"] == sector)]["ticker"].nunique()) if prev_day else None
     return {"sector": sector, "today": max(int(today["ticker"].nunique()), 1), "prev": prev, "prev_day": prev_day}
+
+
+def my_trades(closed: list[dict], holdings: list[dict], ticker: str, cur_price: float | None = None) -> dict:
+    """העסקאות של המשתמש באותה מניה: סגורות (closed_trades) ופתוחות (אחזקות; תשואה מול המחיר הנוכחי אם ידוע). מהחדשה לישנה.
+    pct = תשואה ברוטו באחוזים; pnl = רווח/הפסד ברוטו במטבע העסקה."""
+    rows = []
+    for t in closed:
+        if t.get("ticker") != ticker:
+            continue
+        e, x = t.get("entry_price"), t.get("exit_price")
+        rows.append({
+            "entry": str(t.get("entry_at") or "")[:10], "exit": str(t.get("exit_at") or "")[:10], "open": False,
+            "pct": (x / e - 1) * 100 if e and x else None, "pnl": t.get("gross_pnl"), "ccy": t.get("currency"),
+        })
+    for h in holdings:
+        if h.get("ticker") != ticker:
+            continue
+        e = h.get("actual_entry_price")
+        pct = (cur_price / e - 1) * 100 if (e and cur_price and not pd.isna(cur_price)) else None
+        rows.append({"entry": str(h.get("bought_at") or "")[:10], "exit": "", "open": True, "pct": pct, "pnl": None, "ccy": None})
+    rows.sort(key=lambda r: r["entry"], reverse=True)
+    done = [r for r in rows if not r["open"] and r["pct"] is not None]
+    return {
+        "rows": rows, "n": len(rows), "wins": sum(1 for r in done if r["pct"] > 0), "losses": sum(1 for r in done if r["pct"] <= 0),
+        "open": sum(1 for r in rows if r["open"]),
+    }

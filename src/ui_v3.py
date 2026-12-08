@@ -872,11 +872,38 @@ def _kv(label: str, value: str, sub: str = "", cls: str = "") -> str:
 _OUTCOME_HE = {"hit_target": ("הגיעה ליעד", "up"), "hit_stop": ("נפגעה בסטופ", "down"), "neither": ("נסגרה באמצע", "dim"), "pending": ("עדיין פתוחה", "dim")}
 
 
-def history_block(name: str, h: dict, hold_days: int) -> str:
+_CCY = {"ILS": "₪", "USD": "$"}
+
+
+def _mine_html(mine: dict | None) -> str:
+    """העסקאות שלך באותה מניה: האם קנית אותה בעבר ומה יצא."""
+    if mine is None:
+        return ""
+    if not mine["n"]:
+        return '<div class="mine"><small>העסקאות שלך במניה</small><p class="fine">לא קנית את המניה בעבר.</p></div>'
+    bits = []
+    if mine["wins"] or mine["losses"]:
+        bits.append(f'{num(str(mine["wins"]))} ברווח, {num(str(mine["losses"]))} בהפסד')
+    if mine["open"]:
+        bits.append(f'{num(str(mine["open"]))} עדיין מוחזקת')
+    head = f'<small>העסקאות שלך במניה · קנית {num(str(mine["n"]))} פעמים</small><p class="fine">{", ".join(bits)}</p>'
+    items = ""
+    for r in mine["rows"]:
+        status = "עדיין מוחזקת" if r["open"] else f'נמכרה ב-{num(_dm(r["exit"]))}'
+        pct = f'<span class="num {cls_for(r["pct"])}">{signed(r["pct"], 1, "%")}</span>' if r["pct"] is not None else "<span>—</span>"
+        pnl = ""
+        if r["pnl"] is not None:
+            pnl = f'<span class="num {cls_for(r["pnl"])}">{signed(r["pnl"], 0)} {_CCY.get(r["ccy"], "")}</span>'
+        items += f'<li><span>קנית ב-{num(_dm(r["entry"]))}</span><span class="dim">{status}</span>{pct}{pnl or "<span></span>"}</li>'
+    return f'<div class="mine">{head}<ul class="hist mine-list">{items}</ul></div>'
+
+
+def history_block(name: str, h: dict | None, hold_days: int, mine: dict | None = None) -> str:
     """היסטוריית המניה: h = alert_context.history_stats (+ 'gap' ימי מסחר בין התראות). h None -> בלוק 'ההתראה הראשונה'."""
     title = f'<h3>ההיסטוריה של {esc(name)}</h3>'
+    mine_html = _mine_html(mine)
     if not h:
-        return f'<div class="blk">{title}<p class="fine">זו ההתראה הראשונה על המניה במסד.</p></div>'
+        return f'<div class="blk">{title}<p class="fine">זו ההתראה הראשונה על המניה במסד.</p>{mine_html}</div>'
     res, hit = h["resolved"], h["hit"]
     gap = h.get("gap")
     spacing = f', בממוצע אחת לכ-{num(str(gap))} ימי מסחר' if gap else ""
@@ -908,7 +935,7 @@ def history_block(name: str, h: dict, hold_days: int) -> str:
                   f'<span>ציון {num(str(a["score"]))}</span><span class="res {cls}">{txt}</span></li>')
     return (
         f'<div class="blk">{title}<div class="kv">{kv}</div>{bar}<ul class="hist" aria-label="ההתראות האחרונות על המניה">{items}</ul>'
-        f'<p class="fine">לפי היעד והסטופ של כל התראה, החזקה עד {hold_days} ימי מסחר. מדגם קטן, לא תחזית.</p></div>'
+        f'<p class="fine">לפי היעד והסטופ של כל התראה, החזקה עד {hold_days} ימי מסחר. מדגם קטן, לא תחזית.</p>{mine_html}</div>'
     )
 
 
@@ -995,12 +1022,14 @@ ALERT_CONTEXT_CSS = """
         .v3h .res-sum .legend small { font-size:13px; color:var(--dim); }
         .v3h .hist { margin:0; padding:0; list-style:none; display:grid; gap:4px; font-size:14px; color:var(--v3-soft); }
         .v3h .hist li { display:grid; grid-template-columns:56px 64px 72px 1fr; gap:10px; align-items:baseline; }
+        .v3h .mine { display:flex; flex-direction:column; gap:6px; padding-top:12px; border-top:1px dashed var(--rule); }
+        .v3h .mine-list li { grid-template-columns:110px 130px 64px 1fr; }
         .v3h .hist .res.up { color:var(--gain); } .v3h .hist .res.down { color:var(--loss); }
         .v3h .scroll { overflow-x:auto; }
         .v3h .lad { min-width:600px; display:block; }
         .v3h .lad text { font-family:inherit; font-size:12px; fill:var(--v3-soft); }
         .v3h .lad text.m { font-family:var(--font-mono); fill:var(--ink); direction:ltr; }
-        @media (max-width:520px) { .v3h .hist li { grid-template-columns:48px 52px 1fr; } .v3h .hist li .res { grid-column:1 / -1; } }
+        @media (max-width:520px) { .v3h .hist li { grid-template-columns:48px 52px 1fr; } .v3h .hist li .res { grid-column:1 / -1; } .v3h .mine-list li { grid-template-columns:1fr 1fr; } }
 """
 
 

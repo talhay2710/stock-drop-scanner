@@ -71,5 +71,33 @@ class PriceBlock(unittest.TestCase):
         self.assertIn("ירידה נוכחית", ui_v3.price_block(-3.1, None, None, "", None, None, None, None, ""))
 
 
+class MyTrades(unittest.TestCase):
+    CLOSED = [
+        {"ticker": "A.TA", "entry_price": 100.0, "exit_price": 105.0, "entry_at": "2026-11-01T10:00", "exit_at": "2026-11-03T10:00", "gross_pnl": 250.0, "currency": "ILS"},
+        {"ticker": "A.TA", "entry_price": 100.0, "exit_price": 90.0, "entry_at": "2026-11-10T10:00", "exit_at": "2026-11-12T10:00", "gross_pnl": -500.0, "currency": "ILS"},
+        {"ticker": "B.TA", "entry_price": 10.0, "exit_price": 11.0, "entry_at": "2026-11-05T10:00", "exit_at": "2026-11-06T10:00", "gross_pnl": 1.0, "currency": "ILS"},
+    ]
+    HOLD = [{"ticker": "A.TA", "actual_entry_price": 200.0, "bought_at": "2026-12-01T10:00:00"}]
+
+    def test_only_this_ticker_newest_first_and_open_uses_current_price(self):
+        m = ac.my_trades(self.CLOSED, self.HOLD, "A.TA", 210.0)
+        self.assertEqual([r["entry"] for r in m["rows"]], ["2026-12-01", "2026-11-10", "2026-11-01"])
+        self.assertEqual((m["n"], m["wins"], m["losses"], m["open"]), (3, 1, 1, 1))
+        self.assertAlmostEqual(m["rows"][0]["pct"], 5.0)
+        self.assertAlmostEqual(m["rows"][1]["pct"], -10.0)
+
+    def test_never_bought(self):
+        m = ac.my_trades(self.CLOSED, self.HOLD, "Z.TA")
+        self.assertEqual(m["n"], 0)
+        self.assertIn("לא קנית את המניה בעבר", ui_v3.history_block("ז", None, 3, m))
+
+    def test_html_rows_match(self):
+        m = ac.my_trades(self.CLOSED, self.HOLD, "A.TA", None)
+        html = ui_v3.history_block("א", None, 3, m)
+        self.assertEqual(html.count("קנית ב-"), 3)
+        self.assertIn("-10.0%", html)
+        self.assertIn("עדיין מוחזקת", html)
+
+
 if __name__ == "__main__":
     unittest.main()

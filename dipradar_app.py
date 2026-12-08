@@ -3314,7 +3314,7 @@ def _render_alerts_v3(todays_alerts: pd.DataFrame, is_fallback_day: bool, last_s
                     _cum_txt = "—" if _cum_pct is None else f'<b class="{ui_v3.cls_for(_cum_pct)}">{ui_v3.num(ui_v3.signed(_cum_pct, 1, "%"))}</b>'
                     _cum_lbl.markdown(f'<div class="v3h cumline"><small>שינוי מצטבר</small> {_cum_txt}</div>', unsafe_allow_html=True)
                     st.markdown('<div class="v3h">' + _card_bottom + '</div>', unsafe_allow_html=True)
-                    st.markdown('<div class="v3h">' + _alert_context_html(r, _cur_map.get(r["ticker"]), _cur_gap.get(r["ticker"])) + '</div>', unsafe_allow_html=True)
+                    st.markdown('<div class="v3h">' + _alert_context_html(r, _cur_map.get(r["ticker"]), _cur_gap.get(r["ticker"]), _cur_px.get(r["ticker"])) + '</div>', unsafe_allow_html=True)
                     if r.get("bought") != 1:
                         with st.expander("פתיחת פוזיציה", key=f"open_pos_exp_{rid}"):
                             _lim = r.get("entry_limit")
@@ -3324,7 +3324,7 @@ def _render_alerts_v3(todays_alerts: pd.DataFrame, is_fallback_day: bool, last_s
                             _open_position_form(r, f"alert_pos_{rid}")
 
 
-def _alert_context_html(r, cur_change, cur_gap) -> str:
+def _alert_context_html(r, cur_change, cur_gap, cur_px=None) -> str:
     """שלושת הבלוקים שבכרטיס ההתראה: היסטוריית המניה, הקשר שוק, מחיר ורמות (ר' src/alert_context.py)."""
     idx = r.get("index_name")
     def _f(k):
@@ -3336,6 +3336,14 @@ def _alert_context_html(r, cur_change, cur_gap) -> str:
         sec = alert_context.sector_counts(hist, r)
     except Exception:
         h, sec = None, None
+    try:
+        _c = store.get_conn(db_path(cfg))
+        try:
+            mine = alert_context.my_trades(store.get_closed_trades(_c), store.get_bought_holdings(_c), r["ticker"], cur_px)
+        finally:
+            _c.close()
+    except Exception:
+        mine = None
     if sec:
         sec = {**sec, "label": strategy_mod.sector_he(sec["sector"]),
                "prev_label": "אתמול" if sec["prev_day"] and (pd.Timestamp(r.get("scan_date")) - pd.Timestamp(sec["prev_day"])).days == 1 else (_dm_label(sec["prev_day"]) if sec["prev_day"] else "")}
@@ -3352,7 +3360,7 @@ def _alert_context_html(r, cur_change, cur_gap) -> str:
         _f("pct_change"), cur, ((last / low - 1) * 100) if (last and low) else None, _price_text(low, idx), _f("intraday_recovery_pct"),
         _f("dist_from_ma50_pct"), _f("rsi"), _f("volume_ratio"), ui_v3.price_ladder(pts, aria),
     )
-    return (ui_v3.history_block(ui_v3.short_name(r.get("company_name") or r["ticker"]), h, strategy_mod.HOLD_MAX_DAYS)
+    return (ui_v3.history_block(ui_v3.short_name(r.get("company_name") or r["ticker"]), h, strategy_mod.HOLD_MAX_DAYS, mine)
             + ui_v3.market_block(_f("vix_level"), regime, _f("residual_drop_pct"), sec) + price)
 
 
