@@ -105,7 +105,12 @@ class MarketBlock(unittest.TestCase):
         self.assertIn('class="qh"', html)
         self.assertIn("מדד הפחד", html)
         self.assertIn("22.4", html)
-        self.assertNotIn('class="qh"', ui_v3.market_block(None, "", -1.0, None))
+        self.assertNotIn("מדד הפחד", ui_v3.market_block(None, "", -1.0, None))
+
+    def test_every_metric_has_help(self):
+        sec = {"label": "טכנולוגיה", "today": 2, "prev": 3, "prev_label": "אתמול"}
+        self.assertEqual(ui_v3.market_block(22.4, "x", -1.0, sec).count('class="qh"'), 3)
+        self.assertEqual(ui_v3.price_block(-3, -1, 1.7, 24.0, -13.0, 48.0, 0.4, "").count('class="qh"'), 3)
 
 
 if __name__ == "__main__":

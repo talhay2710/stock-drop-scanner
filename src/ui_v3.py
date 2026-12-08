@@ -959,6 +959,24 @@ VIX_HELP = (
 )
 
 
+def _h(title: str, body: str) -> str:
+    return f'<b>{title}</b><p>{body}</p>'
+
+
+LOW_HELP = (_h("מעל הנמוך היומי", "כמה המחיר בהתראה גבוה מהנמוך של אותו יום.")
+            + _h("מיקום בטווח היומי", f'איפה המחיר עומד בין הנמוך של היום ({num("0%")}) לשיא ({num("100%")}). '
+                 'מספר נמוך: המניה עדיין קרובה לתחתית ולא התאוששה. מספר גבוה, מעל כ-' + num("60%") + ': היא כבר חזרה למעלה. זה אחד הגורמים בניקוד.'))
+MA50_HELP = (_h("מהממוצע של 50 יום", f'המרחק של המחיר מממוצע הסגירות ב-50 הימים האחרונים. מינוס גדול אומר שהמניה רחוקה מתחת לרגיל שלה. '
+               f'רחוקה {num("10%")} ומעלה מוסיפה נקודה לניקוד, ומעל הממוצע מורידה נקודה.')
+             + _h("RSI", f'מד תנע בין {num("0")} ל-{num("100")}. מתחת ל-{num("30")} נחשב נמכר יתר על המידה, מעל {num("70")} קנוי יתר על המידה, ובין לבין ניטרלי.'))
+VOL_HELP = _h("נפח מסחר", f'נפח המסחר ביחס לנפח הרגיל של המניה. פי {num("1")} הוא רגיל. מתחת לפי {num("0.5")} המסחר דל, הירידה יכולה להיות מקרית והאיתות פחות אמין. '
+              f'פי {num("2")} ומעלה הוא עניין חריג, בדרך כלל בגלל חדשות. נפח גבוה בלי התאוששות מהנמוך הוא דגל אדום: ממשיכים למכור.')
+RESID_HELP = _h("ירידה עודפת מול המדד", f'הירידה של המניה אחרי שמחסירים את תזוזת המדד באותו יום. אם המדד ירד {num("1%")} והמניה {num("4%")}, '
+                f'העודפת היא כ-{num("3%")}. ככל שהיא גדולה יותר, הירידה קשורה למניה עצמה ולא לשוק כולו.')
+SECTOR_HELP = _h("התראות בסקטור", "כמה מניות מאותו סקטור, באותו שוק, התריעו היום לעומת יום ההתראות הקודם. "
+                 "הרבה התראות בסקטור אומרות שהירידה רחבה ולא בעיה של מניה אחת. התראה יחידה אומרת שהמניה חריגה.")
+
+
 def qhelp(inner_html: str) -> str:
     """סימן שאלה עם הסבר בריחוף / במיקוד / בלחיצה (נייד). ההסבר נפתח ביחס לבלוק (class rel), לא ביחס לסימן."""
     return (f'<span class="qh" tabindex="0" role="button" aria-label="הסבר"><i>?</i>'
@@ -970,12 +988,12 @@ def market_block(vix: float | None, regime: str, resid: float | None, sector: di
     if vix is not None:
         kv += _kv("תנודתיות השוק (VIX)" + qhelp(VIX_HELP), num(f"{vix:.1f}"), esc(regime))
     if resid is not None:
-        kv += _kv("ירידה עודפת מול המדד", num(signed(resid, 1, "%")), "אחרי ניכוי תזוזת המדד", cls_for(resid))
+        kv += _kv("ירידה עודפת מול המדד" + qhelp(RESID_HELP), num(signed(resid, 1, "%")), "אחרי ניכוי תזוזת המדד", cls_for(resid))
     if sector:
         n = sector["today"]
         main = "ההתראה היחידה היום" if n == 1 else f'{num(str(n))} התראות היום'
         sub = f'{esc(sector["prev_label"])}: {num(str(sector["prev"]))} התראות בסקטור' if sector.get("prev") is not None else ""
-        kv += _kv(f'סקטור {esc(sector["label"])}', main, sub)
+        kv += _kv(f'סקטור {esc(sector["label"])}' + qhelp(SECTOR_HELP), main, sub)
     if not kv:
         return ""
     return f'<div class="blk rel"><h3>הקשר שוק</h3><div class="kv">{kv}</div></div>'
@@ -1019,13 +1037,13 @@ def price_block(drop_alert: float | None, drop_now: float | None, above_low: flo
     kv += _kv("ירידה נוכחית", "—" if drop_now is None else num(signed(drop_now, 1, "%")), "מהסגירה הקודמת", "" if drop_now is None else cls_for(drop_now))
     if above_low is not None:
         rec = f'מיקום בטווח היומי {num(f"{recovery:.0f}%")}' if recovery is not None else ""
-        kv += _kv("מעל הנמוך היומי", num(signed(above_low, 1, "%")), rec)
+        kv += _kv("מעל הנמוך היומי" + qhelp(LOW_HELP), num(signed(above_low, 1, "%")), rec)
     if ma50 is not None:
-        kv += _kv("מהממוצע של 50 יום", num(signed(ma50, 1, "%")), f'RSI {num(f"{rsi:.0f}")}' if rsi is not None else "", cls_for(ma50))
+        kv += _kv("מהממוצע של 50 יום" + qhelp(MA50_HELP), num(signed(ma50, 1, "%")), f'RSI {num(f"{rsi:.0f}")}' if rsi is not None else "", cls_for(ma50))
     if vol is not None:
         vtxt = f"{vol:.2f}" if vol < 0.1 else f"{vol:.1f}"
-        kv += _kv("נפח מסחר", f'פי {num(vtxt)}', "מהממוצע, האיתות פחות אמין" if vol < 0.5 else "מהממוצע", "warn" if vol < 0.5 else "")
-    return f'<div class="blk"><h3>מחיר ורמות</h3><div class="kv">{kv}</div>{ladder}</div>'
+        kv += _kv("נפח מסחר" + qhelp(VOL_HELP), f'פי {num(vtxt)}', "מהממוצע, האיתות פחות אמין" if vol < 0.5 else "מהממוצע", "warn" if vol < 0.5 else "")
+    return f'<div class="blk rel"><h3>מחיר ורמות</h3><div class="kv">{kv}</div>{ladder}</div>'
 
 
 ALERT_CONTEXT_CSS = """
