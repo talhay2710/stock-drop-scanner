@@ -37,7 +37,7 @@ class HistoryStats(unittest.TestCase):
     def test_html_numbers_match_data(self):
         h = ac.history_stats(_hist(), "A.TA", 5, "2026-11-30")
         html = ui_v3.history_block("א", h, "3 ימים")
-        self.assertIn(f'aria-label="{h["resolved"]} התראות: {h["hit"]} ביעד, {h["mid"]} באמצע, {h["stop"]} בסטופ"', html)
+        self.assertIn(f'aria-label="{h["resolved"]} התראות: {h["hit"]} ליעד, {h["mid"]} באמצע, {h["stop"]} בסטופ"', html)
         self.assertEqual(len(re.findall(r"<li>", html)), len(h["last"]))
 
 

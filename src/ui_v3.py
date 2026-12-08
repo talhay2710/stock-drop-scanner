@@ -869,7 +869,7 @@ def _kv(label: str, value: str, sub: str = "", cls: str = "") -> str:
     return f'<div><small>{label}</small><strong class="{cls}">{value}</strong>{sub_html}</div>'
 
 
-_OUTCOME_HE = {"hit_target": ("פגעה ביעד", "up"), "hit_stop": ("פגעה בסטופ", "down"), "neither": ("נסגרה באמצע", "dim"), "pending": ("עדיין פתוחה", "dim")}
+_OUTCOME_HE = {"hit_target": ("הגיעה ליעד", "up"), "hit_stop": ("פגעה בסטופ", "down"), "neither": ("נסגרה באמצע", "dim"), "pending": ("עדיין פתוחה", "dim")}
 
 
 _CCY = {"ILS": "₪", "USD": "$"}
@@ -914,12 +914,12 @@ def history_block(name: str, h: dict | None, hold_label: str, mine: dict | None 
     spacing = f', בממוצע אחת לכ-{num(str(gap))} ימי מסחר' if gap else ""
     kv = _kv("התראות קודמות", num(str(h["n"])), f'מאז {num(_dm(h["since"]))}{spacing}')
     if res:
-        kv += _kv("פגעו ביעד", f'{num(str(hit))} · {num(f"{round(hit / res * 100)}%")}', f'מתוך {num(str(res))} שנסגרו', "up")
+        kv += _kv("הגיעו ליעד", f'{num(str(hit))} · {num(f"{round(hit / res * 100)}%")}', f'מתוך {num(str(res))} שנסגרו', "up")
     else:
         kv += _kv("פגעו ביעד", "—", "אין עדיין תוצאות")
     b = h["buy"]
     if b["resolved"]:
-        kv += _kv("בציון 4 ומעלה", f'{num(str(b["hit"]))} מתוך {num(str(b["resolved"]))}', f'פגעו ביעד, {num(str(b["resolved"] - b["hit"]))} לא פגעו')
+        kv += _kv("בציון 4 ומעלה", f'{num(str(b["hit"]))} מתוך {num(str(b["resolved"]))}', f'הגיעו ליעד, {num(str(b["stop"]))} פגעו בסטופ')
     else:
         kv += _kv("בציון 4 ומעלה", "—", "אין עדיין תוצאות")
     bar = ""
@@ -929,9 +929,9 @@ def history_block(name: str, h: dict | None, hold_label: str, mine: dict | None 
         pend = f'<p class="fine">ועוד {num(str(h["pending"]))} שעדיין פתוחות, לא נספרות כאן.</p>' if h["pending"] else ""
         bar = (
             f'<div class="res-sum">'
-            f'<div class="bar" role="img" aria-label="{res} התראות: {hit} ביעד, {h["mid"]} באמצע, {h["stop"]} בסטופ">'
+            f'<div class="bar" role="img" aria-label="{res} התראות: {hit} ליעד, {h["mid"]} באמצע, {h["stop"]} בסטופ">'
             f'<i class="g" style="flex:{hit}"></i><i class="n" style="flex:{h["mid"]}"></i><i class="l" style="flex:{h["stop"]}"></i></div>'
-            f'<div class="legend">{_lg("up", "פגעו ביעד", hit)}{_lg("dim", "נסגרו באמצע", h["mid"])}{_lg("down", "פגעו בסטופ", h["stop"])}</div>{pend}</div>'
+            f'<div class="legend">{_lg("up", "הגיעו ליעד", hit)}{_lg("dim", "נסגרו באמצע", h["mid"])}{_lg("down", "פגעו בסטופ", h["stop"])}</div>{pend}</div>'
         )
     items = ""
     for a in h["last"]:
