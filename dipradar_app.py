@@ -2414,60 +2414,6 @@ with st.sidebar:
             key="settings_multi_day_enabled", on_change=_autosave_settings,
         )
 
-        # הכפתור עבר לתוך אותו כרטיס כמו ההגדרות שהוא בעצם מפעיל (14.9.2026,
-        # "את כפתור הסריקה הידנית לדעתי צריך למקום במקום אחר... בתוך כרטיס
-        # הגדרות סריקה עצמו") - במקום תיבה נפרדת משלו כמו קודם. אנימציית
-        # "קו סריקה" נוסתה ונדחתה ("תחזיר למצב הקודם") - חזרה לחיקוי שורת
-        # expander (טקסט רגיל, חץ "▶" בקצה).
-        st.markdown(
-            """
-            <style>
-            div[class*="st-key-sidebar_scan_button"] button {
-                background-color: transparent !important;
-                border: none !important;
-                box-shadow: none !important;
-                font-weight: 400 !important; font-size: 14px !important;
-                justify-content: space-between !important;
-                padding: 4px 12px !important;
-                color: inherit !important;
-            }
-            div[class*="st-key-sidebar_scan_button"] button p {
-                color: inherit !important;
-            }
-            div[class*="st-key-sidebar_scan_button"] button:hover {
-                background-color: rgba(120,120,120,0.07) !important;
-            }
-            div[class*="st-key-sidebar_scan_button"] button > div {
-                justify-content: space-between !important;
-                width: 100%;
-            }
-            div[class*="st-key-sidebar_scan_button"] button::after {
-                content: "▶";
-                font-size: 10px;
-                color: #3B6EA5;
-                margin-inline-start: 8px;
-            }
-            </style>
-            """,
-            unsafe_allow_html=True,
-        )
-        if st.button(_nm("🔍 סריקת שווקים ידנית"), key="sidebar_scan_button", width='stretch'):
-            # קריאה ישירה ממצב הווידג'טים הנוכחי, לא סומכים על זה שהשמירה האוטומטית
-            # כבר הספיקה "להתיישב" ב-cfg לפני הלחיצה על סריקה (כדי לא לסרוק מדד ישן)
-            cfg["indices"] = st.session_state.get("settings_indices") or cfg.get("indices")
-            cfg["drop_threshold_pct"] = st.session_state.get("settings_threshold", cfg.get("drop_threshold_pct"))
-            cfg["multi_day_threshold_pct"] = st.session_state.get(
-                "settings_multi_day_threshold", cfg.get("multi_day_threshold_pct")
-            )
-            cfg["multi_day_enabled"] = st.session_state.get(
-                "settings_multi_day_enabled", cfg.get("multi_day_enabled", True)
-            )
-            with open(CONFIG_PATH, "w", encoding="utf-8") as f:
-                yaml.safe_dump(cfg, f, allow_unicode=True, sort_keys=False)
-            with st.spinner("סורק..."):
-                results = run_scan(cfg)
-            st.success(f"הסתיים - {len(results)} התראות חדשות")
-
     with st.container(border=True, key="exp_group_card"):
         st.markdown(
             """
@@ -2628,6 +2574,61 @@ with st.sidebar:
                     _mt_label, value=bool(_saved_msg_types.get(_mt_key, True)),
                     key=f"settings_msgtype_{_mt_key}", on_change=_autosave_message_types,
                 )
+
+    # 8.12.2026: הכפתור הועבר מכרטיס הגדרות הסריקה אל מעל "ערוצי התראה" (סריקה ידנית שולחת התראות אמיתיות לערוצים האלה).
+    # בעבר (14.9.2026) הוא עבר לתוך הכרטיס של ההגדרות שהוא מפעיל (
+    # "את כפתור הסריקה הידנית לדעתי צריך למקום במקום אחר... בתוך כרטיס
+    # הגדרות סריקה עצמו") - במקום תיבה נפרדת משלו כמו קודם. אנימציית
+    # "קו סריקה" נוסתה ונדחתה ("תחזיר למצב הקודם") - חזרה לחיקוי שורת
+    # expander (טקסט רגיל, חץ "▶" בקצה).
+    st.markdown(
+        """
+        <style>
+        div[class*="st-key-sidebar_scan_button"] button {
+            background-color: transparent !important;
+            border: none !important;
+            box-shadow: none !important;
+            font-weight: 400 !important; font-size: 14px !important;
+            justify-content: space-between !important;
+            padding: 4px 12px !important;
+            color: inherit !important;
+        }
+        div[class*="st-key-sidebar_scan_button"] button p {
+            color: inherit !important;
+        }
+        div[class*="st-key-sidebar_scan_button"] button:hover {
+            background-color: rgba(120,120,120,0.07) !important;
+        }
+        div[class*="st-key-sidebar_scan_button"] button > div {
+            justify-content: space-between !important;
+            width: 100%;
+        }
+        div[class*="st-key-sidebar_scan_button"] button::after {
+            content: "▶";
+            font-size: 10px;
+            color: #3B6EA5;
+            margin-inline-start: 8px;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+    if st.button(_nm("🔍 סריקת שווקים ידנית"), key="sidebar_scan_button", width='stretch'):
+        # קריאה ישירה ממצב הווידג'טים הנוכחי, לא סומכים על זה שהשמירה האוטומטית
+        # כבר הספיקה "להתיישב" ב-cfg לפני הלחיצה על סריקה (כדי לא לסרוק מדד ישן)
+        cfg["indices"] = st.session_state.get("settings_indices") or cfg.get("indices")
+        cfg["drop_threshold_pct"] = st.session_state.get("settings_threshold", cfg.get("drop_threshold_pct"))
+        cfg["multi_day_threshold_pct"] = st.session_state.get(
+            "settings_multi_day_threshold", cfg.get("multi_day_threshold_pct")
+        )
+        cfg["multi_day_enabled"] = st.session_state.get(
+            "settings_multi_day_enabled", cfg.get("multi_day_enabled", True)
+        )
+        with open(CONFIG_PATH, "w", encoding="utf-8") as f:
+            yaml.safe_dump(cfg, f, allow_unicode=True, sort_keys=False)
+        with st.spinner("סורק..."):
+            results = run_scan(cfg)
+        st.success(f"הסתיים - {len(results)} התראות חדשות")
 
     with st.container(border=True, key="channels_card"):
         st.markdown(
