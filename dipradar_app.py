@@ -43,7 +43,7 @@ from src.scanner import run_scan, STOP_LOSS_FACTOR, STOP_WARN_PCT, TARGET_WARN_P
 from src.strategy import ATR_STOP_MULTIPLIER, live_target_price, stop_distance_pct, target_distance_pct
 from src import strategy as strategy_mod, post_alert, strategy_stats, ui_v3, scan_status
 from src.names import fix_name
-from src import market_data, constituents, news, backtest, store, analysis, fees, cloud_sync, notifier
+from src import market_data, constituents, news, backtest, store, analysis, fees, cloud_sync, notifier, alert_context
 from src.market_hours import is_trading_day, MARKET_HOURS, get_market_status, format_countdown, is_market_open, israel_today, israel_now, has_closed_today, bought_after_close
 
 _UI_PREFS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".ui_prefs.json")
@@ -362,7 +362,7 @@ _V3_CSS += """
         div[class*="st-key-channels_card"] [data-testid="stCheckbox"] label p { font-size: 15px; font-weight: 300; color: var(--v3-dim); }
         div[class*="st-key-channels_card"] [data-testid="stCheckbox"] label[data-selected="true"] { border-bottom-color: var(--v3-accent); background: transparent; }
         div[class*="st-key-channels_card"] [data-testid="stCheckbox"] label[data-selected="true"] p { color: var(--v3-ink); font-weight: 400; }
-""" + ui_v3.COMPONENT_CSS + ui_v3.MOVERS_CSS + ui_v3.ALERTS_CSS + ui_v3.HOLDINGS_CSS + ui_v3.JOURNAL_CSS + ui_v3.JOURNAL_KPI_CSS + ui_v3.PERF_CSS + """
+""" + ui_v3.COMPONENT_CSS + ui_v3.MOVERS_CSS + ui_v3.ALERTS_CSS + ui_v3.ALERT_CONTEXT_CSS + ui_v3.HOLDINGS_CSS + ui_v3.JOURNAL_CSS + ui_v3.JOURNAL_KPI_CSS + ui_v3.PERF_CSS + """
         div[class*="st-key-perf_refresh_icon"] { height: 0 !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; overflow: visible; position: relative; z-index: 2; width: 100% !important; }
         div[class*="st-key-perf_refresh_icon"] button p, div[class*="st-key-perf_refresh_icon"] button div { display: none !important; }
         div[class*="st-key-perf_refresh_icon"] button {
@@ -1575,6 +1575,18 @@ for staleness_warning in _check_il_constituents_staleness():
 
 
 
+
+
+@st.cache_data(ttl=300)
+def load_alert_history(path: str) -> pd.DataFrame:
+    """כל ההתראות עם תוצאה וציון - להיסטוריית המניה והקשר הסקטור בכרטיס ההתראה."""
+    if not os.path.exists(path):
+        return pd.DataFrame()
+    conn = store.get_conn(path)
+    try:
+        return alert_context.load_history(conn)
+    finally:
+        conn.close()
 
 
 @st.cache_data(ttl=15)
@@ -3302,6 +3314,7 @@ def _render_alerts_v3(todays_alerts: pd.DataFrame, is_fallback_day: bool, last_s
                     _cum_txt = "—" if _cum_pct is None else f'<b class="{ui_v3.cls_for(_cum_pct)}">{ui_v3.num(ui_v3.signed(_cum_pct, 1, "%"))}</b>'
                     _cum_lbl.markdown(f'<div class="v3h cumline"><small>שינוי מצטבר</small> {_cum_txt}</div>', unsafe_allow_html=True)
                     st.markdown('<div class="v3h">' + _card_bottom + '</div>', unsafe_allow_html=True)
+                    st.markdown('<div class="v3h">' + _alert_context_html(r, _cur_map.get(r["ticker"]), _cur_gap.get(r["ticker"])) + '</div>', unsafe_allow_html=True)
                     if r.get("bought") != 1:
                         with st.expander("פתיחת פוזיציה", key=f"open_pos_exp_{rid}"):
                             _lim = r.get("entry_limit")
@@ -3309,6 +3322,42 @@ def _render_alerts_v3(todays_alerts: pd.DataFrame, is_fallback_day: bool, last_s
                                 _il = market_data._is_israeli_ticker(r["ticker"])
                                 st.caption(f"לימיט כניסה מוצע: {_lim * 100:,.0f} אג'" if _il else f"לימיט כניסה מוצע: {_lim:,.2f}")
                             _open_position_form(r, f"alert_pos_{rid}")
+
+
+def _alert_context_html(r, cur_change, cur_gap) -> str:
+    """שלושת הבלוקים שבכרטיס ההתראה: היסטוריית המניה, הקשר שוק, מחיר ורמות (ר' src/alert_context.py)."""
+    idx = r.get("index_name")
+    def _f(k):
+        v = r.get(k)
+        return None if v is None or pd.isna(v) else float(v)
+    try:
+        hist = load_alert_history(db_path(cfg))
+        h = alert_context.history_stats(hist, r["ticker"], int(r["id"]), str(r.get("scan_date")))
+        sec = alert_context.sector_counts(hist, r)
+    except Exception:
+        h, sec = None, None
+    if sec:
+        sec = {**sec, "label": strategy_mod.sector_he(sec["sector"]),
+               "prev_label": "אתמול" if sec["prev_day"] and (pd.Timestamp(r.get("scan_date")) - pd.Timestamp(sec["prev_day"])).days == 1 else (_dm_label(sec["prev_day"]) if sec["prev_day"] else "")}
+    regime = alert_context.REGIME_LABEL.get(r.get("market_regime"), "")
+    last, entry, stop, low = _f("last_close"), _f("entry_limit"), _f("stop_loss"), _f("day_low_price")
+    target = last * (1 + strategy_mod.alert_target_frac(r.get("target_pct"))) if last else None
+    pc = _f("prev_close")
+    pts = [("סטופ", stop, _price_text(stop, idx), "stop"), ("נמוך היום", low, _price_text(low, idx), "other"),
+           ("כניסה", entry, _price_text(entry, idx), "entry"), ("בהתראה", last, _price_text(last, idx), "last"),
+           ("סגירה קודמת", pc, _price_text(pc, idx), "other"), ("יעד", target, _price_text(target, idx), "target")]
+    aria = "סולם מחירים: " + ", ".join(f"{n} {t}" for n, v, t, _ in pts if v is not None)
+    cur = None if (cur_change is None or pd.isna(cur_change) or cur_gap) else float(cur_change)
+    price = ui_v3.price_block(
+        _f("pct_change"), cur, ((last / low - 1) * 100) if (last and low) else None, _price_text(low, idx), _f("intraday_recovery_pct"),
+        _f("dist_from_ma50_pct"), _f("rsi"), _f("volume_ratio"), ui_v3.price_ladder(pts, aria),
+    )
+    return (ui_v3.history_block(ui_v3.short_name(r.get("company_name") or r["ticker"]), h, strategy_mod.HOLD_MAX_DAYS)
+            + ui_v3.market_block(_f("vix_level"), regime, _f("residual_drop_pct"), sec) + price)
+
+
+def _dm_label(iso: str) -> str:
+    return f"{int(iso[8:10])}.{int(iso[5:7])}"
 
 
 def esc_note(note: str) -> str:

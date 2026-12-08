@@ -856,6 +856,150 @@ def alert_detail(parts: list[tuple[str, int]], prices: list[float], reason: str,
     return f'<div class="adet">{met}{_rest}</div>'
 
 
+def _dm(iso: str) -> str:
+    """'2026-11-25' -> '25.11'."""
+    try:
+        return f"{int(iso[8:10])}.{int(iso[5:7])}"
+    except (ValueError, TypeError, IndexError):
+        return str(iso)
+
+
+def _kv(label: str, value: str, sub: str = "", cls: str = "") -> str:
+    sub_html = f'<span class="d">{sub}</span>' if sub else ""
+    return f'<div><small>{label}</small><strong class="{cls}">{value}</strong>{sub_html}</div>'
+
+
+_OUTCOME_HE = {"hit_target": ("הגיעה ליעד", "up"), "hit_stop": ("נפגעה בסטופ", "down"), "neither": ("נסגרה באמצע", "dim"), "pending": ("עדיין פתוחה", "dim")}
+
+
+def history_block(name: str, h: dict, hold_days: int) -> str:
+    """היסטוריית המניה: h = alert_context.history_stats (+ 'gap' ימי מסחר בין התראות). h None -> בלוק 'ההתראה הראשונה'."""
+    title = f'<h3>ההיסטוריה של {esc(name)}</h3>'
+    if not h:
+        return f'<div class="blk">{title}<p class="fine">זו ההתראה הראשונה על המניה במסד.</p></div>'
+    res, hit = h["resolved"], h["hit"]
+    gap = h.get("gap")
+    spacing = f', בממוצע אחת לכ-{num(str(gap))} ימי מסחר' if gap else ""
+    kv = _kv("התראות קודמות", num(str(h["n"])), f'מאז {num(_dm(h["since"]))}{spacing}')
+    if res:
+        kv += _kv("הגיעו ליעד", f'{num(str(hit))} · {num(f"{round(hit / res * 100)}%")}', f'מתוך {num(str(res))} שנסגרו', "up")
+    else:
+        kv += _kv("הגיעו ליעד", "—", "אין עדיין תוצאות")
+    b = h["buy"]
+    if b["resolved"]:
+        kv += _kv("בציון 4 ומעלה", f'{num(str(b["hit"]))} מתוך {num(str(b["resolved"]))}', f'הגיעו ליעד, {num(str(b["stop"]))} נפגעו בסטופ')
+    else:
+        kv += _kv("בציון 4 ומעלה", "—", "אין עדיין תוצאות")
+    bar = ""
+    if res:
+        pend = f'<span><b class="num dim">{h["pending"]}</b> עדיין פתוחות</span>' if h["pending"] else ""
+        bar = (
+            f'<div><div class="bar" role="img" aria-label="{res} התראות: {hit} ליעד, {h["mid"]} באמצע, {h["stop"]} בסטופ">'
+            f'<i class="g" style="flex:{hit}"></i><i class="n" style="flex:{h["mid"]}"></i><i class="l" style="flex:{h["stop"]}"></i></div>'
+            f'<div class="legend"><span><b class="num up">{hit}</b> ליעד</span><span><b class="num dim">{h["mid"]}</b> נסגרו באמצע</span>'
+            f'<span><b class="num down">{h["stop"]}</b> נפגעו בסטופ</span>'
+            f'{pend}</div></div>'
+        )
+    items = ""
+    for a in h["last"]:
+        txt, cls = _OUTCOME_HE.get(a["outcome"], ("", "dim"))
+        items += (f'<li><span class="num dim">{_dm(a["date"])}</span><span class="num down">{signed(a["pct"], 1, "%")}</span>'
+                  f'<span>ציון {num(str(a["score"]))}</span><span class="res {cls}">{txt}</span></li>')
+    return (
+        f'<div class="blk">{title}<div class="kv">{kv}</div>{bar}<ul class="hist" aria-label="ההתראות האחרונות על המניה">{items}</ul>'
+        f'<p class="fine">לפי היעד והסטופ של כל התראה, החזקה עד {hold_days} ימי מסחר. מדגם קטן, לא תחזית.</p></div>'
+    )
+
+
+def market_block(vix: float | None, regime: str, resid: float | None, sector: dict | None) -> str:
+    kv = ""
+    if vix is not None:
+        kv += _kv("תנודתיות השוק (VIX)", num(f"{vix:.1f}"), esc(regime))
+    if resid is not None:
+        kv += _kv("ירידה עודפת מול המדד", num(signed(resid, 1, "%")), "אחרי ניכוי תזוזת המדד", cls_for(resid))
+    if sector:
+        n = sector["today"]
+        main = "ההתראה היחידה היום" if n == 1 else f'{num(str(n))} התראות היום'
+        sub = f'{esc(sector["prev_label"])}: {num(str(sector["prev"]))} התראות בסקטור' if sector.get("prev") is not None else ""
+        kv += _kv(f'סקטור {esc(sector["label"])}', main, sub)
+    if not kv:
+        return ""
+    return f'<div class="blk"><h3>הקשר שוק</h3><div class="kv">{kv}</div></div>'
+
+
+def price_ladder(points: list[tuple[str, float | None, str, str]], aria: str) -> str:
+    """סולם מחירים בקנה מידה אחד. points: (שם, ערך, טקסט, סוג) - סוג: stop/target/entry/last/other. התוויות מתחלפות מעל/מתחת למניעת חפיפה."""
+    pts = sorted((p for p in points if p[1] is not None and not math.isnan(p[1])), key=lambda p: p[1])
+    if len(pts) < 3 or pts[-1][1] == pts[0][1]:
+        return ""
+    lo, hi = pts[0][1], pts[-1][1]
+    X0, X1, MINGAP = 20.0, 680.0, 86.0
+    col = {"stop": "var(--loss)", "target": "var(--gain)", "entry": "var(--accent)", "last": "var(--ink)"}
+    ticks, labels = [], []
+    last_x = {"a": -1e9, "b": -1e9}
+    for name, v, txt, kind in pts:
+        x = X0 + (v - lo) / (hi - lo) * (X1 - X0)
+        row = max(("b", "a"), key=lambda r: x - last_x[r])
+        last_x[row] = x
+        lx = min(max(x, 48.0), 652.0)
+        c = col.get(kind, "var(--dim)")
+        if kind == "last":
+            ticks.append(f'<circle cx="{x:.0f}" cy="70" r="6" fill="{c}"/>')
+        else:
+            ticks.append(f'<line x1="{x:.0f}" y1="60" x2="{x:.0f}" y2="80" stroke="{c}" stroke-width="2"/>')
+        ny, vy = (102, 120) if row == "b" else (44, 30)
+        w = ' style="font-weight:600"' if kind == "last" else ""
+        labels.append(f'<text x="{lx:.0f}" y="{ny}" text-anchor="middle"{w}>{esc(name)}</text>'
+                      f'<text class="m" x="{lx:.0f}" y="{vy}" text-anchor="middle"{w}>{esc(txt)}</text>')
+    return (
+        f'<div class="scroll"><svg class="lad" viewBox="0 0 700 150" role="img" aria-label="{esc(aria)}">'
+        f'<line x1="20" y1="70" x2="680" y2="70" stroke="var(--rule)" stroke-width="2"/>{"".join(ticks)}{"".join(labels)}</svg></div>'
+    )
+
+
+def price_block(drop_alert: float | None, drop_now: float | None, above_low: float | None, low_txt: str, recovery: float | None,
+                ma50: float | None, rsi: float | None, vol: float | None, ladder: str) -> str:
+    kv = ""
+    if drop_alert is not None:
+        kv += _kv("ירידה בזמן ההתראה", num(signed(drop_alert, 1, "%")), "מהסגירה הקודמת", cls_for(drop_alert))
+    kv += _kv("ירידה נוכחית", "—" if drop_now is None else num(signed(drop_now, 1, "%")), "מהסגירה הקודמת", "" if drop_now is None else cls_for(drop_now))
+    if above_low is not None:
+        rec = f', התאוששות {num(f"{recovery:.0f}%")} מהטווח' if recovery is not None else ""
+        kv += _kv("מעל הנמוך היומי", num(signed(above_low, 1, "%")), f'נמוך {num(low_txt)}{rec}')
+    if ma50 is not None:
+        kv += _kv("מהממוצע של 50 יום", num(signed(ma50, 1, "%")), f'RSI {num(f"{rsi:.0f}")}' if rsi is not None else "", cls_for(ma50))
+    if vol is not None:
+        vtxt = f"{vol:.2f}" if vol < 0.1 else f"{vol:.1f}"
+        kv += _kv("נפח מסחר", f'פי {num(vtxt)}', "מהממוצע, האיתות פחות אמין" if vol < 0.5 else "מהממוצע", "warn" if vol < 0.5 else "")
+    return f'<div class="blk"><h3>מחיר ורמות</h3><div class="kv">{kv}</div>{ladder}</div>'
+
+
+ALERT_CONTEXT_CSS = """
+        .v3h .blk { padding:20px 0; border-top:1px solid var(--rule); display:flex; flex-direction:column; gap:14px; }
+        .v3h .blk h3 { margin:0; font-size:17px; font-weight:600; }
+        .v3h .blk small { display:block; font-size:13px; color:var(--dim); }
+        .v3h .kv { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:14px 24px; }
+        .v3h .kv strong { display:block; font-weight:500; font-size:19px; line-height:1.25; }
+        .v3h .kv strong.warn { color:var(--v3-warn); }
+        .v3h .kv .d { display:block; font-size:13px; color:var(--dim); }
+        .v3h .blk .dim { color:var(--dim); }
+        .v3h .blk .fine { margin:0; font-size:13px; color:var(--dim); }
+        .v3h .bar { display:flex; height:10px; background:var(--rule); overflow:hidden; gap:2px; }
+        .v3h .bar i { display:block; height:100%; }
+        .v3h .bar .g { background:var(--gain); } .v3h .bar .l { background:var(--loss); } .v3h .bar .n { background:var(--dim); opacity:.45; }
+        .v3h .legend { display:flex; flex-wrap:wrap; gap:6px 22px; font-size:14px; margin-top:8px; }
+        .v3h .legend b { font-weight:500; }
+        .v3h .hist { margin:0; padding:0; list-style:none; display:grid; gap:4px; font-size:14px; color:var(--v3-soft); }
+        .v3h .hist li { display:grid; grid-template-columns:56px 56px 1fr auto; gap:10px; align-items:baseline; }
+        .v3h .hist .res.up { color:var(--gain); } .v3h .hist .res.down { color:var(--loss); }
+        .v3h .scroll { overflow-x:auto; }
+        .v3h .lad { min-width:600px; display:block; }
+        .v3h .lad text { font-family:inherit; font-size:12px; fill:var(--v3-soft); }
+        .v3h .lad text.m { font-family:var(--font-mono); fill:var(--ink); direction:ltr; }
+        @media (max-width:520px) { .v3h .hist li { grid-template-columns:48px 52px 1fr; } .v3h .hist li .res { grid-column:1 / -1; } }
+"""
+
+
 def num_raw(inner_html: str) -> str:
     """כמו num() אבל מקבל HTML פנימי (למשל '72<span class="of">/100</span>')."""
     return f'<span class="num">{inner_html}</span>'
