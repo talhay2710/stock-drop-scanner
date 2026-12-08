@@ -2619,6 +2619,7 @@ with st.sidebar:
                 st.checkbox(
                     _mt_label, value=bool(_saved_msg_types.get(_mt_key, True)),
                     key=f"settings_msgtype_{_mt_key}", on_change=_autosave_message_types,
+                    help=notifier.MESSAGE_HELP.get(_mt_key),
                 )
 
     with st.container(border=True, key="channels_card"):

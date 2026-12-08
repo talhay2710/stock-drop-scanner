@@ -113,5 +113,12 @@ class MarketBlock(unittest.TestCase):
         self.assertEqual(ui_v3.price_block(-3, -1, 1.7, 24.0, -13.0, 48.0, 0.4, "").count('class="qh"'), 3)
 
 
+class MessageHelp(unittest.TestCase):
+    def test_every_telegram_message_type_has_help(self):
+        from src import notifier
+        self.assertEqual(set(notifier.MESSAGE_HELP), set(notifier.MESSAGE_TYPES))
+        self.assertTrue(all(len(v) > 20 for v in notifier.MESSAGE_HELP.values()))
+
+
 if __name__ == "__main__":
     unittest.main()
