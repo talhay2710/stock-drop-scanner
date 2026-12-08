@@ -1035,7 +1035,7 @@ ALERTS_CSS = """
         .v3h .arow .sig.buy { color:var(--gain); font-weight:500; } .v3h .arow .sig.avoid { color:var(--loss); }
         .v3h .arow .sig.wait { color:var(--v3-warn); }
         .v3h .adet { display:flex; flex-direction:column; gap:20px; padding:16px 12px 22px; background:var(--surface); border-bottom:1px solid var(--rule); max-width:none; white-space:normal; }
-        .v3h .atop { display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:flex-start; gap:12px 56px; }  /* הגרף הקטן צמוד לניקוד ולא בקצה השמאלי */
+        .v3h .atop { display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:flex-start; gap:12px 56px; padding-top:14px; }  /* הגרף הקטן צמוד לניקוד ולא בקצה השמאלי; רווח מעליו מבורר הימים */
         .v3h .asec > small, .v3h .amet small { display:block; font-size:13px; color:var(--dim); margin-bottom:4px; }
         .v3h .why { display:flex; flex-wrap:wrap; gap:6px 28px; font-size:15px; }
         .v3h .asec { display:flex; flex-wrap:wrap; align-items:baseline; gap:6px 18px; }  /* "ניקוד" באותה שורה עם הגורמים */
