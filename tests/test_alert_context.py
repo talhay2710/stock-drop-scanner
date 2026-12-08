@@ -68,7 +68,7 @@ class PriceBlock(unittest.TestCase):
         self.assertIn("-3.1%", html)
         self.assertIn("ירידה נוכחית", html)
         self.assertIn("-1.2%", html)
-        self.assertIn("ירידה נוכחית", ui_v3.price_block(-3.1, None, None, None, None, None, None, None, ""))
+        self.assertIn("ירידה נוכחית", ui_v3.price_block(-3.1, None, None, None, None, None, None, ""))
 
 
 class MyTrades(unittest.TestCase):
