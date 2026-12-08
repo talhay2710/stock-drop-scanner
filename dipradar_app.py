@@ -1578,13 +1578,13 @@ for staleness_warning in _check_il_constituents_staleness():
 
 
 @st.cache_data(ttl=300)
-def load_alert_history(path: str) -> pd.DataFrame:
+def load_alert_history(path: str, hold_days: int = 3) -> pd.DataFrame:
     """כל ההתראות עם תוצאה וציון - להיסטוריית המניה והקשר הסקטור בכרטיס ההתראה."""
     if not os.path.exists(path):
         return pd.DataFrame()
     conn = store.get_conn(path)
     try:
-        return alert_context.load_history(conn)
+        return alert_context.load_history(conn, hold_days)
     finally:
         conn.close()
 
@@ -2749,6 +2749,10 @@ def _alert_signal(r) -> tuple[str, str]:
     )
 
 
+# אותן אפשרויות זמן החזקה כמו בביצועי האסטרטגיה (תווית -> ימי מסחר)
+_ALERT_HOLD = {"יום אחד": 1, "יומיים": 2, "3 ימים": 3, "4-8 ימים": 8, "9-13 ימים": 13, "14 ימים ומעלה": 30}
+
+
 def _alert_score(r) -> int | None:
     """ניקוד הסיגנל של התראה (מתוך MAX_SIGNAL_SCORE) - אותם נתונים כמו _alert_signal."""
     try:
@@ -3314,7 +3318,15 @@ def _render_alerts_v3(todays_alerts: pd.DataFrame, is_fallback_day: bool, last_s
                     _cum_txt = "—" if _cum_pct is None else f'<b class="{ui_v3.cls_for(_cum_pct)}">{ui_v3.num(ui_v3.signed(_cum_pct, 1, "%"))}</b>'
                     _cum_lbl.markdown(f'<div class="v3h cumline"><small>שינוי מצטבר</small> {_cum_txt}</div>', unsafe_allow_html=True)
                     st.markdown('<div class="v3h">' + _card_bottom + '</div>', unsafe_allow_html=True)
-                    st.markdown('<div class="v3h">' + _alert_context_html(r, _cur_map.get(r["ticker"]), _cur_gap.get(r["ticker"]), _cur_px.get(r["ticker"])) + '</div>', unsafe_allow_html=True)
+                    st.markdown('<div class="v3h">' + ui_v3.history_title(ui_v3.short_name(r.get("company_name") or r["ticker"])) + '</div>', unsafe_allow_html=True)
+                    _hold_default = next((k for k, v in _ALERT_HOLD.items() if v == strategy_mod.HOLD_MAX_DAYS), "3 ימים")
+                    with st.container(horizontal=True, vertical_alignment="center", gap="small", key=f"alert_cum_row_hist_{rid}"):
+                        st.markdown('<div class="v3h cumline"><small>תוצאות לפי החזקה עד</small></div>', unsafe_allow_html=True)
+                        _hold_pick = st.segmented_control(
+                            "זמן החזקה להיסטוריית המניה", list(_ALERT_HOLD), default=_hold_default, selection_mode="single",
+                            key="alert_hist_hold", label_visibility="collapsed",
+                        ) or _hold_default
+                    st.markdown('<div class="v3h">' + _alert_context_html(r, _cur_map.get(r["ticker"]), _cur_gap.get(r["ticker"]), _cur_px.get(r["ticker"]), _ALERT_HOLD[_hold_pick], _hold_pick) + '</div>', unsafe_allow_html=True)
                     if r.get("bought") != 1:
                         with st.expander("פתיחת פוזיציה", key=f"open_pos_exp_{rid}"):
                             _lim = r.get("entry_limit")
@@ -3324,14 +3336,14 @@ def _render_alerts_v3(todays_alerts: pd.DataFrame, is_fallback_day: bool, last_s
                             _open_position_form(r, f"alert_pos_{rid}")
 
 
-def _alert_context_html(r, cur_change, cur_gap, cur_px=None) -> str:
+def _alert_context_html(r, cur_change, cur_gap, cur_px=None, hold_days: int = 3, hold_label: str = "3 ימים") -> str:
     """שלושת הבלוקים שבכרטיס ההתראה: היסטוריית המניה, הקשר שוק, מחיר ורמות (ר' src/alert_context.py)."""
     idx = r.get("index_name")
     def _f(k):
         v = r.get(k)
         return None if v is None or pd.isna(v) else float(v)
     try:
-        hist = load_alert_history(db_path(cfg))
+        hist = load_alert_history(db_path(cfg), hold_days)
         h = alert_context.history_stats(hist, r["ticker"], int(r["id"]), str(r.get("scan_date")))
         sec = alert_context.sector_counts(hist, r)
     except Exception:
@@ -3360,7 +3372,7 @@ def _alert_context_html(r, cur_change, cur_gap, cur_px=None) -> str:
         _f("pct_change"), cur, ((last / low - 1) * 100) if (last and low) else None, _price_text(low, idx), _f("intraday_recovery_pct"),
         _f("dist_from_ma50_pct"), _f("rsi"), _f("volume_ratio"), ui_v3.price_ladder(pts, aria),
     )
-    return (ui_v3.history_block(ui_v3.short_name(r.get("company_name") or r["ticker"]), h, strategy_mod.HOLD_MAX_DAYS, mine)
+    return (ui_v3.history_block(ui_v3.short_name(r.get("company_name") or r["ticker"]), h, hold_label, mine, with_title=False)
             + ui_v3.market_block(_f("vix_level"), regime, _f("residual_drop_pct"), sec) + price)
 
 
@@ -3392,7 +3404,6 @@ with _tab_slot_today.container():
             # ונמצא איטי בפועל). התראת מחיר ידנית למעלה (9.9.2026, בקשה מפורשת).
             # 7.10.2026: הועברה מתחת לטבלה; 18.11.2026: נפתחת בראש הטאב, מיד מתחת לכותרת (בקשה מפורשת)
             _slot_table = st.container()
-            _slot_nearmiss = st.container()
 
             def _render_manual_price_alert() -> None:
                 """טופס התראת מחיר ידנית. נקרא מתוך _render_alerts_v3 מיד מתחת לכותרת (עם הפלוס), כך שהוא נפתח בראש הטאב ומתחת לכותרת."""
@@ -3740,6 +3751,12 @@ with _tab_slot_today.container():
                 with _slot_table:
                     _render_alerts_v3(todays_alerts, _is_fallback_day, _last_scan_date if _is_fallback_day else None, after_header=_render_manual_price_alert)
 
+        _render_today_tab()
+
+        @st.fragment(run_every="60s")
+        def _render_nearmiss_section() -> None:
+            """"קרוב לסף": פרגמנט נפרד מטבלת ההתראות. טעינת כל המדדים הסרוקים לוקחת עד חצי דקה כשהמטמון פג, ואם היא רצה באותו פרגמנט
+            כל לחיצה על שורת התראה (שמריצה מחדש את הפרגמנט) נתקעת עליה או מבטלת אותה ומתחילה מחדש (8.12.2026)."""
             # "קרוב לסף התראה" - הועבר לכאן מטאב "מניות מובילות" (26.8.2026): קונספטואלית
             # זה צפי להתראה עתידית (מבוסס על סף ההתראה), לא עיון במניות כמו שאר הטאב ההוא.
             scanning_threshold = abs(cfg.get("drop_threshold_pct", 3.0))
@@ -3777,14 +3794,14 @@ with _tab_slot_today.container():
                 near_miss_df = near_miss_df.drop_duplicates(subset="טיקר", keep="first")
 
             if not near_miss_df.empty:
-                with _slot_nearmiss:
+                with st.container():
                     st.markdown(
                         f'<div class="v3h"><section class="block">{ui_v3.head("קרוב לסף התראה")}'
                         f'{ui_v3.stocks_table(_v3_stock_rows(near_miss_df), cfg.get("multi_day_window_days", 3), show_price=False)}</section></div>',
                         unsafe_allow_html=True,
                     )
 
-        _render_today_tab()
+        _render_nearmiss_section()
 
 
 _HEBREW_SOURCES = {"Globes", "Calcalist"}

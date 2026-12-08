@@ -36,8 +36,8 @@ class HistoryStats(unittest.TestCase):
 
     def test_html_numbers_match_data(self):
         h = ac.history_stats(_hist(), "A.TA", 5, "2026-11-30")
-        html = ui_v3.history_block("א", h, 3)
-        self.assertIn(f'aria-label="{h["resolved"]} התראות: {h["hit"]} ליעד, {h["mid"]} באמצע, {h["stop"]} בסטופ"', html)
+        html = ui_v3.history_block("א", h, "3 ימים")
+        self.assertIn(f'aria-label="{h["resolved"]} התראות: {h["hit"]} ביעד, {h["mid"]} באמצע, {h["stop"]} בסטופ"', html)
         self.assertEqual(len(re.findall(r"<li>", html)), len(h["last"]))
 
 
@@ -89,11 +89,11 @@ class MyTrades(unittest.TestCase):
     def test_never_bought(self):
         m = ac.my_trades(self.CLOSED, self.HOLD, "Z.TA")
         self.assertEqual(m["n"], 0)
-        self.assertIn("לא קנית את המניה בעבר", ui_v3.history_block("ז", None, 3, m))
+        self.assertIn("לא קנית את המניה בעבר", ui_v3.history_block("ז", None, "3 ימים", m))
 
     def test_html_rows_match(self):
         m = ac.my_trades(self.CLOSED, self.HOLD, "A.TA", None)
-        html = ui_v3.history_block("א", None, 3, m)
+        html = ui_v3.history_block("א", None, "3 ימים", m)
         self.assertEqual(html.count("קנית ב-"), 3)
         self.assertIn("-10.0%", html)
         self.assertIn("עדיין מוחזקת", html)

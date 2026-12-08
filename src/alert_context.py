@@ -11,14 +11,14 @@ REGIME_LABEL = {
 _IL_INDICES = ("TA35", "TA125")
 
 
-def load_history(conn) -> pd.DataFrame:
-    """כל ההתראות (כל השווקים, בלי ידניות והחרגות) עם outcome לפי היעד/סטופ של כל התראה והחזקה עד HOLD_MAX_DAYS, ו-score."""
+def load_history(conn, hold_days: int = st.HOLD_MAX_DAYS) -> pd.DataFrame:
+    """כל ההתראות (כל השווקים, בלי ידניות והחרגות) עם outcome לפי היעד/סטופ של כל התראה והחזקה עד hold_days, ו-score."""
     post_alert.ensure_table(conn)
     alerts = store.read_alerts_df(conn, where="1=1" + store.exclusion_clause())
     alerts = alerts[alerts["is_manual_trade"].fillna(0) == 0].copy()
     merged = alerts.merge(post_alert.load_outcomes(conn), left_on="id", right_on="alert_id", how="left")
     pers = pd.to_numeric(merged["target_pct"], errors="coerce")
-    ev = post_alert.evaluate(merged, pers.where(pers > 0, st.TARGET_PCT), st.HOLD_MAX_DAYS)
+    ev = post_alert.evaluate(merged, pers.where(pers > 0, st.TARGET_PCT), hold_days)
     hours = ev["scan_ts"].astype(str).str[11:13].apply(lambda x: int(x) if x.isdigit() else None)
     ev["score"] = [
         st.signal_score(r["index_name"], r["pct_change"], r["intraday_recovery_pct"], r["dist_from_ma50_pct"], r["sector"], h)[0]

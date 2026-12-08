@@ -869,7 +869,7 @@ def _kv(label: str, value: str, sub: str = "", cls: str = "") -> str:
     return f'<div><small>{label}</small><strong class="{cls}">{value}</strong>{sub_html}</div>'
 
 
-_OUTCOME_HE = {"hit_target": ("הגיעה ליעד", "up"), "hit_stop": ("נפגעה בסטופ", "down"), "neither": ("נסגרה באמצע", "dim"), "pending": ("עדיין פתוחה", "dim")}
+_OUTCOME_HE = {"hit_target": ("פגעה ביעד", "up"), "hit_stop": ("פגעה בסטופ", "down"), "neither": ("נסגרה באמצע", "dim"), "pending": ("עדיין פתוחה", "dim")}
 
 
 _CCY = {"ILS": "₪", "USD": "$"}
@@ -898,23 +898,28 @@ def _mine_html(mine: dict | None) -> str:
     return f'<div class="mine">{head}<ul class="hist mine-list">{items}</ul></div>'
 
 
-def history_block(name: str, h: dict | None, hold_days: int, mine: dict | None = None) -> str:
+def history_title(name: str) -> str:
+    return f'<div class="blk head"><h3>ההיסטוריה של {esc(name)}</h3></div>'
+
+
+def history_block(name: str, h: dict | None, hold_label: str, mine: dict | None = None, with_title: bool = True) -> str:
     """היסטוריית המניה: h = alert_context.history_stats (+ 'gap' ימי מסחר בין התראות). h None -> בלוק 'ההתראה הראשונה'."""
-    title = f'<h3>ההיסטוריה של {esc(name)}</h3>'
+    title = f'<h3>ההיסטוריה של {esc(name)}</h3>' if with_title else ""
+    cls = "blk" if with_title else "blk cont"
     mine_html = _mine_html(mine)
     if not h:
-        return f'<div class="blk">{title}<p class="fine">זו ההתראה הראשונה על המניה במסד.</p>{mine_html}</div>'
+        return f'<div class="{cls}">{title}<p class="fine">זו ההתראה הראשונה על המניה במסד.</p>{mine_html}</div>'
     res, hit = h["resolved"], h["hit"]
     gap = h.get("gap")
     spacing = f', בממוצע אחת לכ-{num(str(gap))} ימי מסחר' if gap else ""
     kv = _kv("התראות קודמות", num(str(h["n"])), f'מאז {num(_dm(h["since"]))}{spacing}')
     if res:
-        kv += _kv("הגיעו ליעד", f'{num(str(hit))} · {num(f"{round(hit / res * 100)}%")}', f'מתוך {num(str(res))} שנסגרו', "up")
+        kv += _kv("פגעו ביעד", f'{num(str(hit))} · {num(f"{round(hit / res * 100)}%")}', f'מתוך {num(str(res))} שנסגרו', "up")
     else:
-        kv += _kv("הגיעו ליעד", "—", "אין עדיין תוצאות")
+        kv += _kv("פגעו ביעד", "—", "אין עדיין תוצאות")
     b = h["buy"]
     if b["resolved"]:
-        kv += _kv("בציון 4 ומעלה", f'{num(str(b["hit"]))} מתוך {num(str(b["resolved"]))}', f'הגיעו ליעד, {num(str(b["stop"]))} נפגעו בסטופ')
+        kv += _kv("בציון 4 ומעלה", f'{num(str(b["hit"]))} מתוך {num(str(b["resolved"]))}', f'פגעו ביעד, {num(str(b["resolved"] - b["hit"]))} לא פגעו')
     else:
         kv += _kv("בציון 4 ומעלה", "—", "אין עדיין תוצאות")
     bar = ""
@@ -923,19 +928,19 @@ def history_block(name: str, h: dict | None, hold_days: int, mine: dict | None =
             return f'<div><b class="num {cls}">{n}</b><small>{label}</small></div>'
         pend = f'<p class="fine">ועוד {num(str(h["pending"]))} שעדיין פתוחות, לא נספרות כאן.</p>' if h["pending"] else ""
         bar = (
-            f'<div class="res-sum"><small>תוצאה של {num(str(res))} ההתראות הקודמות שנסגרו</small>'
-            f'<div class="bar" role="img" aria-label="{res} התראות: {hit} ליעד, {h["mid"]} באמצע, {h["stop"]} בסטופ">'
+            f'<div class="res-sum">'
+            f'<div class="bar" role="img" aria-label="{res} התראות: {hit} ביעד, {h["mid"]} באמצע, {h["stop"]} בסטופ">'
             f'<i class="g" style="flex:{hit}"></i><i class="n" style="flex:{h["mid"]}"></i><i class="l" style="flex:{h["stop"]}"></i></div>'
-            f'<div class="legend">{_lg("up", "הגיעו ליעד", hit)}{_lg("dim", "נסגרו באמצע", h["mid"])}{_lg("down", "נפגעו בסטופ", h["stop"])}</div>{pend}</div>'
+            f'<div class="legend">{_lg("up", "פגעו ביעד", hit)}{_lg("dim", "נסגרו באמצע", h["mid"])}{_lg("down", "פגעו בסטופ", h["stop"])}</div>{pend}</div>'
         )
     items = ""
     for a in h["last"]:
-        txt, cls = _OUTCOME_HE.get(a["outcome"], ("", "dim"))
+        txt, ocls = _OUTCOME_HE.get(a["outcome"], ("", "dim"))
         items += (f'<li><span class="num dim">{_dm(a["date"])}</span><span class="num down">{signed(a["pct"], 1, "%")}</span>'
-                  f'<span>ציון {num(str(a["score"]))}</span><span class="res {cls}">{txt}</span></li>')
+                  f'<span>ציון {num(str(a["score"]))}</span><span class="res {ocls}">{txt}</span></li>')
     return (
-        f'<div class="blk">{title}<div class="kv">{kv}</div>{bar}<ul class="hist" aria-label="ההתראות האחרונות על המניה">{items}</ul>'
-        f'<p class="fine">לפי היעד והסטופ של כל התראה, החזקה עד {hold_days} ימי מסחר. מדגם קטן, לא תחזית.</p>{mine_html}</div>'
+        f'<div class="{cls}">{title}<div class="kv">{kv}</div>{bar}<ul class="hist" aria-label="ההתראות האחרונות על המניה">{items}</ul>'
+        f'<p class="fine">לפי היעד והסטופ של כל התראה, החזקה עד {hold_label}. מדגם קטן, לא תחזית.</p>{mine_html}</div>'
     )
 
 
@@ -1004,6 +1009,7 @@ def price_block(drop_alert: float | None, drop_now: float | None, above_low: flo
 
 ALERT_CONTEXT_CSS = """
         .v3h .blk { padding:20px 0; border-top:1px solid var(--rule); display:flex; flex-direction:column; gap:14px; }
+        .v3h .blk.head { padding-bottom:0; } .v3h .blk.cont { border-top:0; padding-top:8px; }
         .v3h .blk h3 { margin:0; font-size:17px; font-weight:600; }
         .v3h .blk small { display:block; font-size:13px; color:var(--dim); }
         .v3h .kv { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:14px 24px; }
@@ -1595,7 +1601,7 @@ JOURNAL_KPI_CSS = """
 """
 
 
-_OUTCOME_CLS = {"הגיעה ליעד": "up", "רווח לפני היעד": "up", "פגע בסטופ": "down"}
+_OUTCOME_CLS = {"פגעה ביעד": "up", "רווח לפני היעד": "up", "פגע בסטופ": "down"}
 
 
 _HE_MONTHS = ("ינו'", "פבר'", "מרץ", "אפר'", "מאי", "יוני", "יולי", "אוג'", "ספט'", "אוק'", "נוב'", "דצמ'")
