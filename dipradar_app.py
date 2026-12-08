@@ -44,6 +44,7 @@ from src.strategy import ATR_STOP_MULTIPLIER, live_target_price, stop_distance_p
 from src import strategy as strategy_mod, post_alert, strategy_stats, ui_v3, scan_status
 from src.names import fix_name
 from src import market_data, constituents, news, backtest, store, analysis, fees, cloud_sync, notifier, alert_context
+from src import swr as swr_mod
 from src.market_hours import is_trading_day, MARKET_HOURS, get_market_status, format_countdown, is_market_open, israel_today, israel_now, has_closed_today, bought_after_close
 
 _UI_PREFS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".ui_prefs.json")
@@ -946,7 +947,7 @@ def get_current_prices_batch(tickers: tuple[str, ...]) -> dict[str, float | None
     return dict(zip(tickers, results))
 
 
-@st.cache_data(ttl=60)
+@swr_mod.swr(ttl=60, max_stale=900)  # ערך שפג מוחזר מיד, ריענון ברקע (src/swr.py) - לחיצה לא נתקעת על רשת
 def get_current_changes_for(tickers: tuple[str, ...]) -> pd.DataFrame:
     """שינוי יומי נוכחי (סגירה אחרונה מול קודמת) לרשימת טיקרים ספציפית - לעמודת
     'שינוי נוכחי' בטבלת ההתראות, כדי שתתעדכן בכל סריקה (ttl=60 תואם ל-run_every
@@ -2693,7 +2694,7 @@ with st.sidebar:
             )
 
 
-@st.cache_data(ttl=60)
+@swr_mod.swr(ttl=60, max_stale=900)  # ערך שפג מוחזר מיד, ריענון ברקע (src/swr.py) - לחיצה לא נתקעת על רשת
 def get_all_changes(index_name: str, n_days: int = 3) -> pd.DataFrame:
     tickers = constituents.get_constituents(index_name)
     df = market_data.fetch_universe_daily_changes(tickers)
