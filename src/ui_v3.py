@@ -892,13 +892,13 @@ def history_block(name: str, h: dict, hold_days: int) -> str:
         kv += _kv("בציון 4 ומעלה", "—", "אין עדיין תוצאות")
     bar = ""
     if res:
-        pend = f'<span><b class="num dim">{h["pending"]}</b> עדיין פתוחות</span>' if h["pending"] else ""
+        def _lg(sw: str, label: str, n: int) -> str:
+            return f'<span><i class="sw {sw}"></i>{label}<b class="num">{n}</b></span>'
         bar = (
             f'<div><div class="bar" role="img" aria-label="{res} התראות: {hit} ליעד, {h["mid"]} באמצע, {h["stop"]} בסטופ">'
             f'<i class="g" style="flex:{hit}"></i><i class="n" style="flex:{h["mid"]}"></i><i class="l" style="flex:{h["stop"]}"></i></div>'
-            f'<div class="legend"><span><b class="num up">{hit}</b> ליעד</span><span><b class="num dim">{h["mid"]}</b> נסגרו באמצע</span>'
-            f'<span><b class="num down">{h["stop"]}</b> נפגעו בסטופ</span>'
-            f'{pend}</div></div>'
+            f'<div class="legend">{_lg("g", "הגיעו ליעד", hit)}{_lg("n", "נסגרו באמצע", h["mid"])}{_lg("l", "נפגעו בסטופ", h["stop"])}'
+            f'{_lg("p", "עדיין פתוחות", h["pending"]) if h["pending"] else ""}</div></div>'
         )
     items = ""
     for a in h["last"]:
@@ -988,7 +988,11 @@ ALERT_CONTEXT_CSS = """
         .v3h .bar i { display:block; height:100%; }
         .v3h .bar .g { background:var(--gain); } .v3h .bar .l { background:var(--loss); } .v3h .bar .n { background:var(--dim); opacity:.45; }
         .v3h .legend { display:flex; flex-wrap:wrap; gap:6px 22px; font-size:14px; margin-top:8px; }
-        .v3h .legend b { font-weight:500; }
+        .v3h .legend span { display:inline-flex; align-items:baseline; gap:6px; }
+        .v3h .legend b { font-weight:500; margin-inline-start:2px; }
+        .v3h .legend .sw { width:10px; height:10px; display:inline-block; align-self:center; }
+        .v3h .legend .sw.g { background:var(--gain); } .v3h .legend .sw.l { background:var(--loss); }
+        .v3h .legend .sw.n { background:var(--dim); opacity:.45; } .v3h .legend .sw.p { border:1px dashed var(--dim); }
         .v3h .hist { margin:0; padding:0; list-style:none; display:grid; gap:4px; font-size:14px; color:var(--v3-soft); }
         .v3h .hist li { display:grid; grid-template-columns:56px 56px 1fr auto; gap:10px; align-items:baseline; }
         .v3h .hist .res.up { color:var(--gain); } .v3h .hist .res.down { color:var(--loss); }
