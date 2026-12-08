@@ -99,5 +99,14 @@ class MyTrades(unittest.TestCase):
         self.assertIn("עדיין מוחזקת", html)
 
 
+class MarketBlock(unittest.TestCase):
+    def test_vix_has_help_and_value(self):
+        html = ui_v3.market_block(22.4, "שוק עולה ותנודתי", None, None)
+        self.assertIn('class="qh"', html)
+        self.assertIn("מדד הפחד", html)
+        self.assertIn("22.4", html)
+        self.assertNotIn('class="qh"', ui_v3.market_block(None, "", -1.0, None))
+
+
 if __name__ == "__main__":
     unittest.main()

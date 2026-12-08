@@ -944,10 +944,31 @@ def history_block(name: str, h: dict | None, hold_label: str, mine: dict | None 
     )
 
 
+VIX_HELP = (
+    '<b>מה זה VIX</b>'
+    '<p>מדד התנודתיות של וול סטריט, ובעגה "מדד הפחד". הוא נגזר ממחירי אופציות על ה-S&amp;P 500 ומראה כמה תנודות המשקיעים מצפים לראות '
+    'בחודש הקרוב. ככל שהוא גבוה יותר, השוק עצבני יותר. זה מדד אמריקאי, והוא מוצג גם בהתראות על מניות ישראליות.</p>'
+    '<b>איך קוראים אותו</b>'
+    '<ul><li><span class="num">15</span> ומטה: שוק שקט מאוד</li><li><span class="num">15–20</span>: רגיל</li>'
+    '<li><span class="num">20–30</span>: מתוח, ירידות חדות נפוצות יותר</li><li>מעל <span class="num">30</span>: פאניקה</li></ul>'
+    '<b>השורה מתחת למספר</b>'
+    '<p>תיוג של הסורק משני דברים. <i>עולה / יורד</i>: האם המדד של המניה מעל או מתחת לממוצע של 50 הימים. '
+    '<i>תנודתי</i>: VIX של <span class="num">22</span> ומעלה. "שוק עולה ותנודתי" אומר שהמגמה עולה אבל השוק עצבני, '
+    'וירידה חדה בתנאים כאלה עלולה להיות רעש של סנטימנט ולא בעיה במניה עצמה.</p>'
+    '<p class="dim">מידע בלבד. לא משפיע על הציון ועל הסיגנל.</p>'
+)
+
+
+def qhelp(inner_html: str) -> str:
+    """סימן שאלה עם הסבר בריחוף / במיקוד / בלחיצה (נייד). ההסבר נפתח ביחס לבלוק (class rel), לא ביחס לסימן."""
+    return (f'<span class="qh" tabindex="0" role="button" aria-label="הסבר"><i>?</i>'
+            f'<span class="qtip" role="tooltip">{inner_html}</span></span>')
+
+
 def market_block(vix: float | None, regime: str, resid: float | None, sector: dict | None) -> str:
     kv = ""
     if vix is not None:
-        kv += _kv("תנודתיות השוק (VIX)", num(f"{vix:.1f}"), esc(regime))
+        kv += _kv("תנודתיות השוק (VIX)" + qhelp(VIX_HELP), num(f"{vix:.1f}"), esc(regime))
     if resid is not None:
         kv += _kv("ירידה עודפת מול המדד", num(signed(resid, 1, "%")), "אחרי ניכוי תזוזת המדד", cls_for(resid))
     if sector:
@@ -957,7 +978,7 @@ def market_block(vix: float | None, regime: str, resid: float | None, sector: di
         kv += _kv(f'סקטור {esc(sector["label"])}', main, sub)
     if not kv:
         return ""
-    return f'<div class="blk"><h3>הקשר שוק</h3><div class="kv">{kv}</div></div>'
+    return f'<div class="blk rel"><h3>הקשר שוק</h3><div class="kv">{kv}</div></div>'
 
 
 def price_ladder(points: list[tuple[str, float | None, str, str]], aria: str) -> str:
@@ -1009,6 +1030,18 @@ def price_block(drop_alert: float | None, drop_now: float | None, above_low: flo
 
 ALERT_CONTEXT_CSS = """
         .v3h .blk { padding:20px 0; border-top:1px solid var(--rule); display:flex; flex-direction:column; gap:14px; }
+        .v3h .blk.rel { position:relative; }
+        .v3h .qh { display:inline-block; margin-inline-start:6px; cursor:help; outline:none; }
+        .v3h .qh > i { display:inline-flex; align-items:center; justify-content:center; width:16px; height:16px; border:1px solid var(--dim); border-radius:50%;
+                       font-style:normal; font-size:11px; line-height:1; color:var(--dim); vertical-align:1px; }
+        .v3h .qh:hover > i, .v3h .qh:focus > i { color:var(--ink); border-color:var(--ink); }
+        .v3h .qtip { display:none; position:absolute; inset-inline-start:0; top:34px; z-index:40; width:min(420px,100%); box-sizing:border-box; padding:14px 16px;
+                     background:var(--bg); color:var(--ink); border:1px solid var(--rule-strong); box-shadow:0 8px 24px rgba(0,0,0,.18);
+                     font-size:14px; line-height:1.55; font-weight:400; cursor:default; }
+        .v3h .qh:hover .qtip, .v3h .qh:focus .qtip, .v3h .qh:focus-within .qtip { display:block; }
+        .v3h .qtip b { display:block; font-weight:600; margin-top:8px; } .v3h .qtip b:first-child { margin-top:0; }
+        .v3h .qtip p { margin:2px 0 0; } .v3h .qtip ul { margin:2px 0 0; padding-inline-start:18px; } .v3h .qtip .dim { color:var(--dim); }
+        .v3h .qtip i { font-style:normal; font-weight:500; }
         .v3h .blk.head { padding-bottom:0; } .v3h .blk.cont { border-top:0; padding-top:8px; }
         .v3h .blk h3 { margin:0; font-size:17px; font-weight:600; }
         .v3h .blk small { display:block; font-size:13px; color:var(--dim); }
