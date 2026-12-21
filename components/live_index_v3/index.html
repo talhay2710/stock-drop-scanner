@@ -8,7 +8,7 @@
    העיצוב מהמוקאפ שאושר; ה-iframe מקבל את אותה פלטה לפי prefers-color-scheme (כמו Streamlit עצמו). */
 :root { --bg:#F6F4F0; --ink:#24211D; --dim:#6F6A62; --rule:#DAD5CC; --accent:#2F5D50; --gain:#2F6B4F; --loss:#9B3F2F; }
 :root[data-theme="dark"] { --bg:#1A1814; --ink:#ECE8E0; --dim:#9A948A; --rule:#34302A; --accent:#8DBBA6; --gain:#7DBF9C; --loss:#D98672; }
-html, body { margin:0; padding:0; background:transparent; color:var(--ink); font-family:'Heebo',system-ui,sans-serif; direction:rtl; font-variant-numeric:tabular-nums; }
+html, body { margin:0; padding:0; overflow:hidden; background:transparent; color:var(--ink); font-family:'Heebo',system-ui,sans-serif; direction:rtl; font-variant-numeric:tabular-nums; }
 .num { direction:ltr; unicode-bidi:isolate; display:inline-block; }
 .mono { font-family:'IBM Plex Mono',ui-monospace,monospace; font-size:11px; letter-spacing:.08em; margin-inline-start:6px; color:var(--dim); }
 .up { color:var(--gain); } .down { color:var(--loss); } .flat { color:var(--dim); }
@@ -105,6 +105,10 @@ svg { display:block; width:100%; height:30px; }
   }
   fit();
   window.addEventListener('resize', fit);
+  // הגופן נטען אחרי הרצה ראשונה ומשנה גובה: בלי חישוב מחדש התוכן חרג מהמסגרת והופיע פס גלילה
+  try { if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit); } catch (e) {}
+  try { if (window.ResizeObserver) new ResizeObserver(fit).observe(root); } catch (e) {}
+  window.addEventListener('load', fit);
 })();
 </script>
 </body>
